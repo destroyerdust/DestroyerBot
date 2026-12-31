@@ -1,7 +1,7 @@
 require('dotenv').config()
 const fs = require('node:fs')
 const path = require('node:path')
-const { Client, Collection, GatewayIntentBits } = require('discord.js')
+const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js')
 const token = process.env.TOKEN
 const logger = require('./logger')
 
@@ -17,6 +17,8 @@ const client = new Client({
     GatewayIntentBits.GuildInvites,
     GatewayIntentBits.MessageContent,
   ],
+  // Without this, updates and leave events are skipped for members the bot has not seen yet
+  partials: [Partials.GuildMember],
 })
 
 client.commands = new Collection()

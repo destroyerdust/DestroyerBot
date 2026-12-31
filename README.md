@@ -60,6 +60,20 @@ Let new members know they're in the right place using the `/welcome` command sui
 - Toggle, status overview, and test sends (`/welcome toggle|status|test`)
 - Per-guild settings persisted to MongoDB with JSON fallback for resilience
 
+### Autorole
+
+Give new members and bots their roles automatically with the `/autorole` command suite. It works on its own, with or without welcome messages.
+
+**Features:**
+
+- Up to 5 roles for members and 5 for bots (`/autorole add|remove`)
+- Members in Discord's rules screening get their roles after they accept the rules
+- Optional delay of up to 7 days that survives restarts (`/autorole delay`)
+- Optional restore of old roles for returning members, except admin and moderation roles (`/autorole restore`)
+- `/autorole status` shows every setting and any role the bot can't give out
+
+The bot needs the Manage Roles permission, and its own role must be above every role it gives out.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -148,6 +162,7 @@ An automated moderation logging system that tracks message activities in Discord
 
 - `/log` - Configure logging (channel, event toggles, status, test)
 - `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
+- `/autorole` - Give new members roles automatically (status, toggle, add, remove, delay, restore)
 
 #### Command access
 

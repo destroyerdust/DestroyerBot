@@ -1,5 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const { isDeepStrictEqual } = require('node:util')
 const logger = require('../logger')
 const GuildSettings = require('../models/GuildSettings')
 const { getConnectionStatus } = require('./database')
@@ -11,6 +12,14 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'guildSettings.json')
 // NOTE: If you add/remove items here, update any admin commands that reference the same set
 // (for example `commands/admin/permission.js`) so the UI/reporting stays consistent.
 const DEFAULT_RESTRICTED_COMMANDS = new Set(['kick', 'clean', 'setnick'])
+
+const AUTOROLE_DEFAULTS = {
+  enabled: false,
+  roleIds: [],
+  botRoleIds: [],
+  delayMinutes: 0,
+  restoreEnabled: false,
+}
 
 // Ensure data directory exists for backup JSON file
 if (!fs.existsSync(DATA_DIR)) {
@@ -2035,6 +2044,79 @@ async function getMultipleGuildSettings(guildIds) {
   }
 }
 
+/**
+ * Get the autorole settings from the JSON backup
+ * @param {string} guildId - Guild ID
+ * @returns {Object} Autorole settings with defaults filled in
+ */
+function getAutorole(guildId) {
+  return { ...AUTOROLE_DEFAULTS, ...loadSettings()[guildId]?.autorole }
+}
+
+/**
+ * Save the autorole settings to the JSON backup
+ * @param {string} guildId - Guild ID
+ * @param {Object} autorole - All autorole settings
+ */
+function saveAutorole(guildId, autorole) {
+  const settings = loadSettings()
+  settings[guildId] = { guildId, commandPermissions: {}, ...settings[guildId], autorole }
+  saveSettings(settings)
+}
+
+/**
+ * Get the autorole settings for a guild (async, MongoDB primary)
+ * The web panel only writes to MongoDB, so a backup that differs is updated here.
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Autorole settings with defaults filled in
+ */
+async function getAutoroleAsync(guildId) {
+  const backup = getAutorole(guildId)
+  try {
+    if (!getConnectionStatus()) {
+      logger.warn('MongoDB not connected, using JSON fallback')
+      return backup
+    }
+    const settings = await GuildSettings.findOne({ guildId })
+    const autorole = { ...AUTOROLE_DEFAULTS, ...settings?.autorole?.toObject() }
+    if (!isDeepStrictEqual(autorole, backup)) saveAutorole(guildId, autorole)
+    return autorole
+  } catch (error) {
+    logger.error(
+      { error: error.message, guildId },
+      'Error getting autorole settings from MongoDB, falling back to JSON'
+    )
+    return backup
+  }
+}
+
+/**
+ * Change some autorole settings for a guild (async, saves to both MongoDB and JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The autorole settings to change
+ */
+async function updateAutoroleAsync(guildId, changes) {
+  saveAutorole(guildId, { ...getAutorole(guildId), ...changes })
+  try {
+    if (!getConnectionStatus()) {
+      logger.warn('MongoDB not connected, saved to JSON only')
+      return
+    }
+    const update = Object.entries(changes).map(([key, value]) => [`autorole.${key}`, value])
+    await GuildSettings.updateOne(
+      { guildId },
+      { $set: Object.fromEntries(update) },
+      { upsert: true, runValidators: true }
+    )
+    logger.info({ guildId, changes }, 'Autorole settings updated (MongoDB + JSON)')
+  } catch (error) {
+    logger.error(
+      { error: error.message, guildId },
+      'Error updating autorole settings, saved to JSON only'
+    )
+  }
+}
+
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
   loadSettings,
@@ -2090,6 +2172,8 @@ module.exports = {
   getWelcomeChannelAsync,
   setWelcomeMessageAsync,
   getWelcomeMessageAsync,
+  getAutoroleAsync,
+  updateAutoroleAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,

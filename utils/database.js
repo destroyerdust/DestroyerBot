@@ -64,8 +64,8 @@ mongoose.connection.on('error', (err) => {
 })
 
 mongoose.connection.on('disconnected', () => {
+  // isConnected stays true, because the driver reconnects by itself
   logger.warn('Mongoose disconnected from MongoDB')
-  isConnected = false
 })
 
 // Handle application termination
