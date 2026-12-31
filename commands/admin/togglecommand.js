@@ -106,7 +106,7 @@ module.exports = {
     // Check if command exists
     if (!interaction.client.commands.has(commandName)) {
       return interaction.reply({
-        content: `❌ Command \`/${commandName}\` does not exist.`,
+        content: `\`/${commandName}\` does not exist.`,
         ephemeral: true,
       })
     }
@@ -114,7 +114,7 @@ module.exports = {
     // Check if command is protected
     if (PROTECTED_COMMANDS.has(commandName)) {
       return interaction.reply({
-        content: `❌ Command \`/${commandName}\` cannot be disabled as it is a protected admin command.`,
+        content: `\`/${commandName}\` is a protected admin command and can't be disabled.`,
         ephemeral: true,
       })
     }
@@ -123,20 +123,20 @@ module.exports = {
       if (subcommand === 'enable') {
         await enableCommandAsync(guildId, commandName)
         await interaction.reply({
-          content: `✅ Command \`/${commandName}\` has been **enabled** for this server.`,
+          content: `Enabled \`/${commandName}\` for this server.`,
           ephemeral: true,
         })
         logger.info({ guildId, commandName }, 'Command enabled for guild')
       } else if (subcommand === 'disable') {
         await disableCommandAsync(guildId, commandName)
         await interaction.reply({
-          content: `🚫 Command \`/${commandName}\` has been **disabled** for this server.\n\n*Note: Server owners and users with appropriate role permissions can still use admin commands.*`,
+          content: `Disabled \`/${commandName}\` for this server. The server owner and users with the right roles can still use admin commands.`,
           ephemeral: true,
         })
         logger.info({ guildId, commandName }, 'Command disabled for guild')
       } else if (subcommand === 'status') {
         const isDisabled = await isCommandDisabledAsync(guildId, commandName)
-        const status = isDisabled ? '🚫 Disabled' : '✅ Enabled'
+        const status = isDisabled ? 'disabled' : 'enabled'
 
         // Get current permissions info
         const guildSettings = await getGuildSettingsAsync(guildId)
@@ -144,13 +144,13 @@ module.exports = {
 
         let permissionInfo = ''
         if (permissions.length > 0) {
-          permissionInfo = `\n\n**Role Restrictions:** ${permissions.map((roleId) => `<@&${roleId}>`).join(', ')}`
+          permissionInfo = `\nRestricted to: ${permissions.map((roleId) => `<@&${roleId}>`).join(', ')}`
         } else {
-          permissionInfo = '\n\n**Role Restrictions:** Everyone can use this command'
+          permissionInfo = '\nNo role restrictions.'
         }
 
         await interaction.reply({
-          content: `**Command:** \`/${commandName}\`\n**Status:** ${status}${permissionInfo}`,
+          content: `\`/${commandName}\` is ${status}.${permissionInfo}`,
           ephemeral: true,
         })
       }
@@ -166,7 +166,7 @@ module.exports = {
         'Error toggling command status'
       )
       await interaction.reply({
-        content: '❌ An error occurred while updating the command status.',
+        content: "Couldn't update the command status.",
         ephemeral: true,
       })
     }

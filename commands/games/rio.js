@@ -19,11 +19,11 @@ const {
 
 // Region choices for Discord command options
 const REGION_CHOICES = [
-  { name: '🇺🇸 US', value: 'us' },
-  { name: '🇪🇺 EU', value: 'eu' },
-  { name: '🇰🇷 KR', value: 'kr' },
-  { name: '🇹🇼 TW', value: 'tw' },
-  { name: '🇨🇳 CN', value: 'cn' },
+  { name: 'US', value: 'us' },
+  { name: 'EU', value: 'eu' },
+  { name: 'KR', value: 'kr' },
+  { name: 'TW', value: 'tw' },
+  { name: 'CN', value: 'cn' },
 ]
 
 // Class colors for character embeds
@@ -46,9 +46,6 @@ const CLASS_COLORS = {
 // Classes that can tank in WoW
 const TANKING_CLASSES = ['Warrior', 'Paladin', 'Death Knight', 'Monk', 'Druid', 'Demon Hunter']
 
-// Emoji indicators for boss progression
-const BOSS_KILL_EMOJIS = ['✅', '✅✅']
-
 /**
  * Capitalizes the first letter of a string and lowercases the rest
  * @param {string} str - The string to capitalize
@@ -66,7 +63,7 @@ function capitalize(str) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('rio')
-    .setDescription('🗡️ Get World of Warcraft character and guild information from Raider.IO')
+    .setDescription('Look up World of Warcraft characters, guilds and affixes on Raider.IO')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -75,7 +72,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('character')
-        .setDescription('📊 Get detailed character information and Mythic+ scores')
+        .setDescription("Show a character's Mythic+ scores and gear")
         .addStringOption((option) =>
           option
             .setName('realm')
@@ -96,7 +93,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('guild')
-        .setDescription('🏰 Get guild progression and ranking information')
+        .setDescription("Show a guild's raid progress and rankings")
         .addStringOption((option) =>
           option
             .setName('realm')
@@ -117,7 +114,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('affixes')
-        .setDescription("🎯 Get this week's Mythic+ dungeon affixes")
+        .setDescription("Show this week's Mythic+ affixes")
         .addStringOption((option) =>
           option
             .setName('region')
@@ -155,14 +152,14 @@ module.exports = {
     if (subcommand !== 'affixes') {
       if (!realm || realm.trim().length === 0) {
         return interaction.reply({
-          content: '❌ Please provide a valid realm name.',
+          content: 'Enter a valid realm name.',
           flags: MessageFlags.Ephemeral,
         })
       }
 
       if (!name || name.trim().length === 0) {
         return interaction.reply({
-          content: '❌ Please provide a valid character/guild name.',
+          content: 'Enter a valid character/guild name.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -201,7 +198,7 @@ module.exports = {
         },
         'RaiderIO command error'
       )
-      await interaction.editReply('An error occurred while fetching data.')
+      await interaction.editReply("Couldn't get data from Raider.IO.")
     }
   },
 }
@@ -221,22 +218,21 @@ async function handleCharacter(interaction, region, realm, name) {
     'guild,gear,talents,talents:categorized,mythic_plus_scores_by_season:current'
   )
 
-  const embedColor = CLASS_COLORS[data.class] || 0x0099ff
+  const embedColor = CLASS_COLORS[data.class] || 0x5865f2
 
   const embed = new EmbedBuilder()
-    .setTitle(`🗡️ ${data.name} - ${data.realm} (${data.region.toUpperCase()})`)
+    .setTitle(`${data.name} - ${data.realm} (${data.region.toUpperCase()})`)
     .setURL(`https://raider.io/characters/${data.region}/${data.realm}/${data.name}`)
     .setColor(embedColor)
     .setThumbnail(data.thumbnail_url)
-    .setDescription(`*${data.race} ${data.class} - ${data.active_spec_name}*`)
+    .setDescription(`${data.race} ${data.class}, ${data.active_spec_name}`)
 
   // Basic Character Info
   const guild = data.guild?.name || 'No Guild'
-  const factionEmoji = data.faction === 'alliance' ? '🔵' : '🔴'
 
   embed.addFields(
-    { name: '🏰 Guild', value: guild, inline: true },
-    { name: '⚔️ Faction', value: `${factionEmoji} ${capitalize(data.faction)}`, inline: true }
+    { name: 'Guild', value: guild, inline: true },
+    { name: 'Faction', value: capitalize(data.faction), inline: true }
   )
 
   // Mythic+ Scores
@@ -248,14 +244,14 @@ async function handleCharacter(interaction, region, realm, name) {
   const canTank = TANKING_CLASSES.includes(data.class)
 
   embed.addFields(
-    { name: '⭐ Overall Score', value: mythicScore.toFixed(0), inline: true },
-    { name: '⚔️ DPS Score', value: dpsScore.toFixed(0), inline: true },
-    { name: '💚 Healer Score', value: healerScore.toFixed(0), inline: true }
+    { name: 'Overall score', value: mythicScore.toFixed(0), inline: true },
+    { name: 'DPS score', value: dpsScore.toFixed(0), inline: true },
+    { name: 'Healer score', value: healerScore.toFixed(0), inline: true }
   )
 
   // Show tank score if character can tank or has tank score > 0
   if (canTank || tankScore > 0) {
-    embed.addFields({ name: '🛡️ Tank Score', value: tankScore.toFixed(0), inline: true })
+    embed.addFields({ name: 'Tank score', value: tankScore.toFixed(0), inline: true })
   }
 
   // Gear Information
@@ -263,7 +259,7 @@ async function handleCharacter(interaction, region, realm, name) {
     const ilvl = data.gear.item_level_equipped
     const equippedIlvl = data.gear.item_level_total || ilvl
     embed.addFields({
-      name: '🎒 Item Level',
+      name: 'Item level',
       value: `**${ilvl}** equipped\n${equippedIlvl} total`,
       inline: true,
     })
@@ -272,7 +268,7 @@ async function handleCharacter(interaction, region, realm, name) {
   // Achievement Points
   if (data.achievement_points) {
     embed.addFields({
-      name: '🏆 Achievement Points',
+      name: 'Achievement points',
       value: data.achievement_points.toLocaleString(),
       inline: true,
     })
@@ -281,7 +277,7 @@ async function handleCharacter(interaction, region, realm, name) {
   // Covenant & Renown (if available)
   if (data.covenant) {
     embed.addFields({
-      name: '🔮 Covenant',
+      name: 'Covenant',
       value: `${data.covenant.name} (Renown ${data.renown_level || 0})`,
       inline: true,
     })
@@ -317,29 +313,27 @@ async function handleGuild(interaction, region, realm, name) {
 
   // Faction-based colors
   const factionColor = data.faction === 'alliance' ? 0x004a93 : 0x8b0000
-  const factionEmoji = data.faction === 'alliance' ? '🔵' : '🔴'
 
   const embed = new EmbedBuilder()
-    .setTitle(`🏰 ${data.name} - ${data.realm} (${data.region.toUpperCase()})`)
+    .setTitle(`${data.name} - ${data.realm} (${data.region.toUpperCase()})`)
     .setURL(data.profile_url)
     .setColor(factionColor)
-    .setDescription(`*${capitalize(data.faction)} Guild*`)
 
   // Basic Guild Info
   embed.addFields(
     {
-      name: '⚔️ Faction',
-      value: `${factionEmoji} ${capitalize(data.faction)}`,
+      name: 'Faction',
+      value: capitalize(data.faction),
       inline: true,
     },
-    { name: '👥 Members', value: (data.member_count || 'Unknown').toString(), inline: true }
+    { name: 'Members', value: (data.member_count || 'Unknown').toString(), inline: true }
   )
 
   // Raid Progression
   const raidProgression = data.raid_progression?.[currentRaidTier]
   if (raidProgression?.summary) {
     embed.addFields({
-      name: '🐉 Current Raid Progress',
+      name: 'Current raid progress',
       value: raidProgression.summary,
       inline: false,
     })
@@ -350,11 +344,11 @@ async function handleGuild(interaction, region, realm, name) {
       if (bossKills.length > 0) {
         const bossList = bossKills
           .slice(0, 8) // Limit to 8 bosses to avoid embed limits
-          .map((enc) => `${enc.completed_count === 1 ? '✅' : '✅✅'} ${enc.encounter_name}`)
+          .map((enc) => `${enc.encounter_name} (${enc.completed_count})`)
           .join('\n')
 
         embed.addFields({
-          name: '👹 Boss Kills',
+          name: 'Boss kills',
           value: bossList,
           inline: false,
         })
@@ -371,23 +365,23 @@ async function handleGuild(interaction, region, realm, name) {
     if (rankings.mythic) {
       // Show only Mythic rankings for top guilds
       rankingFields.push(
-        { name: '🐉 Mythic World Rank', value: `#${rankings.mythic.world}`, inline: true },
-        { name: '🐉 Mythic Region Rank', value: `#${rankings.mythic.region}`, inline: true },
-        { name: '🐉 Mythic Realm Rank', value: `#${rankings.mythic.realm}`, inline: true }
+        { name: 'Mythic world rank', value: `#${rankings.mythic.world}`, inline: true },
+        { name: 'Mythic region rank', value: `#${rankings.mythic.region}`, inline: true },
+        { name: 'Mythic realm rank', value: `#${rankings.mythic.realm}`, inline: true }
       )
     } else if (rankings.heroic) {
       // Show only Heroic rankings if no Mythic
       rankingFields.push(
-        { name: '💪 Heroic World Rank', value: `#${rankings.heroic.world}`, inline: true },
-        { name: '💪 Heroic Region Rank', value: `#${rankings.heroic.region}`, inline: true },
-        { name: '💪 Heroic Realm Rank', value: `#${rankings.heroic.realm}`, inline: true }
+        { name: 'Heroic world rank', value: `#${rankings.heroic.world}`, inline: true },
+        { name: 'Heroic region rank', value: `#${rankings.heroic.region}`, inline: true },
+        { name: 'Heroic realm rank', value: `#${rankings.heroic.realm}`, inline: true }
       )
     } else if (rankings.normal) {
       // Show Normal rankings if no Mythic or Heroic
       rankingFields.push(
-        { name: '⚔️ Normal World Rank', value: `#${rankings.normal.world}`, inline: true },
-        { name: '⚔️ Normal Region Rank', value: `#${rankings.normal.region}`, inline: true },
-        { name: '⚔️ Normal Realm Rank', value: `#${rankings.normal.realm}`, inline: true }
+        { name: 'Normal world rank', value: `#${rankings.normal.world}`, inline: true },
+        { name: 'Normal region rank', value: `#${rankings.normal.region}`, inline: true },
+        { name: 'Normal realm rank', value: `#${rankings.normal.realm}`, inline: true }
       )
     }
 
@@ -416,22 +410,19 @@ async function handleAffixes(interaction, region) {
   const data = await getAffixes(region, 'en')
 
   const embed = new EmbedBuilder()
-    .setTitle("🎯 This Week's Mythic+ Affixes")
+    .setTitle("This week's Mythic+ affixes")
     .setURL(data.leaderboard_url || 'https://raider.io/mythic-plus/affixes')
-    .setColor(0xff6b35)
-    .setDescription(`*${data.title}*`)
+    .setColor(0x5865f2)
+    .setDescription(data.title)
 
   if (data.affix_details && data.affix_details.length > 0) {
     // Display all affixes with their descriptions
     const affixList = data.affix_details
-      .map((affix, index) => {
-        const emoji = ['🌟', '🔄', '⚡', '💀'][index] || '🎯'
-        return `${emoji} **${affix.name}**\n${affix.description}`
-      })
+      .map((affix) => `**${affix.name}**\n${affix.description}`)
       .join('\n\n')
 
     embed.addFields({
-      name: '📋 Affix Details',
+      name: 'Affix details',
       value: affixList,
       inline: false,
     })

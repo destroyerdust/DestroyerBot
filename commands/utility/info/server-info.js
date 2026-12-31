@@ -29,25 +29,6 @@ const PREMIUM_TIERS = {
   3: 'Level 3',
 }
 
-// Feature emoji mapping
-const FEATURE_EMOJIS = {
-  ANIMATED_BANNER: '🎬',
-  ANIMATED_ICON: '🎭',
-  BANNER: '🏴',
-  COMMUNITY: '🌍',
-  DISCOVERABLE: '🔍',
-  FEATURABLE: '⭐',
-  INVITE_SPLASH: '💫',
-  MEMBER_VERIFICATION_GATE_ENABLED: '✅',
-  NEWS: '📰',
-  PARTNERED: '🤝',
-  PREVIEW_ENABLED: '👁️',
-  VANITY_URL: '🔗',
-  VERIFIED: '✔️',
-  VIP_REGIONS: '👑',
-  WELCOME_SCREEN_ENABLED: '👋',
-}
-
 // Display limits
 const DISPLAY_LIMITS = {
   ROLES: 10,
@@ -111,7 +92,7 @@ function compileMemberStatusBreakdown(guild) {
 }
 
 /**
- * Formats role list for display with color indicators
+ * Formats role list for display
  * @param {Guild} guild - The guild object
  * @returns {string} Formatted role list
  */
@@ -121,12 +102,7 @@ function formatRoleList(guild) {
     .sort((a, b) => b.position - a.position)
 
   const displayRoles = roles.first(DISPLAY_LIMITS.ROLES)
-  let roleList = displayRoles
-    .map((role) => {
-      const colorEmoji = role.hexColor && role.hexColor !== '#000000' ? '🔹' : '⚪'
-      return `${colorEmoji} ${role.name}`
-    })
-    .join('\n')
+  let roleList = displayRoles.map((role) => role.name).join('\n')
 
   if (roles.size > DISPLAY_LIMITS.ROLES) {
     roleList += `\n... and ${roles.size - DISPLAY_LIMITS.ROLES} more roles`
@@ -136,7 +112,7 @@ function formatRoleList(guild) {
 }
 
 /**
- * Formats server features with emojis
+ * Formats server features
  * @param {string[]} features - Array of feature strings
  * @returns {string|null} Formatted feature list or null if no features
  */
@@ -145,14 +121,12 @@ function formatServerFeatures(features) {
 
   let featureList = features
     .slice(0, DISPLAY_LIMITS.FEATURES)
-    .map((feature) => {
-      const emoji = FEATURE_EMOJIS[feature] || '✨'
-      const formattedName = feature
+    .map((feature) =>
+      feature
         .replace(/_/g, ' ')
         .toLowerCase()
         .replace(/\b\w/g, (l) => l.toUpperCase())
-      return `${emoji} ${formattedName}`
-    })
+    )
     .join('\n')
 
   if (features.length > DISPLAY_LIMITS.FEATURES) {
@@ -170,15 +144,14 @@ function formatServerFeatures(features) {
 function compileServerSettings(guild) {
   const settings = []
 
-  if (guild.mfaLevel === 1) settings.push('🔐 2FA Required')
-  if (guild.nsfwLevel > 0) settings.push(`🔞 NSFW Level ${guild.nsfwLevel}`)
+  if (guild.mfaLevel === 1) settings.push('2FA required')
+  if (guild.nsfwLevel > 0) settings.push(`NSFW level ${guild.nsfwLevel}`)
   if (guild.explicitContentFilter > 0)
-    settings.push(`🛡️ Content Filter Level ${guild.explicitContentFilter}`)
-  if (guild.defaultMessageNotifications !== 'ALL') settings.push('🔕 Quiet Notifications')
-  if (guild.systemChannelFlags?.suppressJoinNotifications)
-    settings.push('👋 Join Messages Disabled')
+    settings.push(`Content filter level ${guild.explicitContentFilter}`)
+  if (guild.defaultMessageNotifications !== 'ALL') settings.push('Quiet notifications')
+  if (guild.systemChannelFlags?.suppressJoinNotifications) settings.push('Join messages disabled')
   if (guild.systemChannelFlags?.suppressPremiumSubscriptions)
-    settings.push('🚀 Boost Messages Disabled')
+    settings.push('Boost messages disabled')
 
   return settings
 }
@@ -191,10 +164,10 @@ function compileServerSettings(guild) {
 function buildStatusBreakdownText(breakdown) {
   const statusText = []
 
-  if (breakdown.online > 0) statusText.push(`🟢 ${breakdown.online.toLocaleString()}`)
-  if (breakdown.idle > 0) statusText.push(`🟡 ${breakdown.idle.toLocaleString()}`)
-  if (breakdown.dnd > 0) statusText.push(`🔴 ${breakdown.dnd.toLocaleString()}`)
-  if (breakdown.offline > 0) statusText.push(`⚫ ${breakdown.offline.toLocaleString()}`)
+  if (breakdown.online > 0) statusText.push(`${breakdown.online.toLocaleString()} online`)
+  if (breakdown.idle > 0) statusText.push(`${breakdown.idle.toLocaleString()} idle`)
+  if (breakdown.dnd > 0) statusText.push(`${breakdown.dnd.toLocaleString()} do not disturb`)
+  if (breakdown.offline > 0) statusText.push(`${breakdown.offline.toLocaleString()} offline`)
 
   return statusText.join(' • ')
 }
@@ -207,12 +180,12 @@ function buildStatusBreakdownText(breakdown) {
 function buildChannelStatsText(stats) {
   const channelStats = []
 
-  if (stats.text > 0) channelStats.push(`💬 ${stats.text} Text`)
-  if (stats.voice > 0) channelStats.push(`🔊 ${stats.voice} Voice`)
-  if (stats.stage > 0) channelStats.push(`🎭 ${stats.stage} Stage`)
-  if (stats.forum > 0) channelStats.push(`📋 ${stats.forum} Forum`)
-  if (stats.announcement > 0) channelStats.push(`📢 ${stats.announcement} Announcement`)
-  if (stats.category > 0) channelStats.push(`📁 ${stats.category} Categories`)
+  if (stats.text > 0) channelStats.push(`${stats.text} text`)
+  if (stats.voice > 0) channelStats.push(`${stats.voice} voice`)
+  if (stats.stage > 0) channelStats.push(`${stats.stage} stage`)
+  if (stats.forum > 0) channelStats.push(`${stats.forum} forum`)
+  if (stats.announcement > 0) channelStats.push(`${stats.announcement} announcement`)
+  if (stats.category > 0) channelStats.push(`${stats.category} categories`)
 
   return channelStats.join('\n') || 'None'
 }
@@ -224,7 +197,7 @@ function buildChannelStatsText(stats) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('server-info')
-    .setDescription('Display comprehensive information about this server.')
+    .setDescription('Show details about this server')
     .setContexts([InteractionContextType.Guild]),
   /**
    * Executes the server-info command
@@ -285,7 +258,7 @@ module.exports = {
 
     // Create embed with server information
     const embed = new EmbedBuilder()
-      .setTitle(`🏠 ${guild.name}`)
+      .setTitle(guild.name)
       .setColor(guild.members.me?.displayColor || DEFAULT_COLOR)
       .setThumbnail(guild.iconURL({ size: 256 }))
 
@@ -296,7 +269,7 @@ module.exports = {
 
     // Server description
     if (guild.description) {
-      embed.setDescription(`📝 ${guild.description}`)
+      embed.setDescription(guild.description)
     }
 
     // Basic Information
@@ -304,9 +277,9 @@ module.exports = {
     const createdRelative = formatTimestamp(guild.createdTimestamp, 'R')
 
     embed.addFields(
-      { name: '🆔 Server ID', value: `\`${guild.id}\``, inline: true },
-      { name: '👑 Owner', value: `<@${guild.ownerId}>`, inline: true },
-      { name: '📅 Created', value: `${createdAt}\n${createdRelative}`, inline: true }
+      { name: 'Server ID', value: `\`${guild.id}\``, inline: true },
+      { name: 'Owner', value: `<@${guild.ownerId}>`, inline: true },
+      { name: 'Created', value: `${createdAt}\n${createdRelative}`, inline: true }
     )
 
     // Member Statistics
@@ -316,16 +289,16 @@ module.exports = {
     const boosts = guild.premiumSubscriptionCount.toLocaleString()
 
     embed.addFields(
-      { name: '👥 Total Members', value: totalMembers, inline: true },
-      { name: '🟢 Online Members', value: onlineMembers, inline: true },
-      { name: '🚀 Boost Level', value: `${boostLevel} (${boosts} boosts)`, inline: true }
+      { name: 'Total members', value: totalMembers, inline: true },
+      { name: 'Online members', value: onlineMembers, inline: true },
+      { name: 'Boost level', value: `${boostLevel} (${boosts} boosts)`, inline: true }
     )
 
     // Member Status Breakdown
     const statusBreakdownText = buildStatusBreakdownText(memberStatusBreakdown)
     if (statusBreakdownText) {
       embed.addFields({
-        name: '📊 Member Status Breakdown',
+        name: 'Member status',
         value: statusBreakdownText,
         inline: false,
       })
@@ -334,10 +307,10 @@ module.exports = {
     // Channel Breakdown
     const channelStatsText = buildChannelStatsText(channelStats)
     embed.addFields(
-      { name: '📺 Channels', value: channelStatsText, inline: true },
-      { name: '🎭 Roles', value: guild.roles.cache.size.toString(), inline: true },
+      { name: 'Channels', value: channelStatsText, inline: true },
+      { name: 'Roles', value: guild.roles.cache.size.toString(), inline: true },
       {
-        name: '🛡️ Verification',
+        name: 'Verification',
         value: VERIFICATION_LEVELS[guild.verificationLevel] || 'Unknown',
         inline: true,
       }
@@ -346,7 +319,7 @@ module.exports = {
     // Role List
     const roleList = formatRoleList(guild)
     embed.addFields({
-      name: '📋 Role List',
+      name: 'Top roles',
       value: roleList,
       inline: false,
     })
@@ -355,7 +328,7 @@ module.exports = {
     const featureList = formatServerFeatures(features)
     if (featureList) {
       embed.addFields({
-        name: '✨ Server Features',
+        name: 'Features',
         value: featureList,
         inline: false,
       })
@@ -364,14 +337,14 @@ module.exports = {
     // Additional Server Settings
     if (serverSettings.length > 0) {
       embed.addFields({
-        name: '⚙️ Server Settings',
+        name: 'Settings',
         value: serverSettings.join('\n'),
         inline: false,
       })
     }
 
     embed.setFooter({
-      text: `Requested by ${interaction.user.username} • Server Info`,
+      text: `Requested by ${interaction.user.username}`,
       iconURL: interaction.user.displayAvatarURL({ size: 64 }),
     })
 

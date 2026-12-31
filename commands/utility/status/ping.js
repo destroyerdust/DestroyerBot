@@ -12,7 +12,7 @@ const { SlashCommandBuilder, InteractionContextType } = require('discord.js')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('ping')
-    .setDescription('Replies with Pong!')
+    .setDescription('Check that the bot is responding')
     .setContexts(InteractionContextType.Guild | InteractionContextType.BotDM),
   /**
    * Executes the ping command

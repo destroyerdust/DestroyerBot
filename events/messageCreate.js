@@ -63,7 +63,7 @@ module.exports = {
     )
 
     const embed = new EmbedBuilder()
-      .setTitle('Message Created')
+      .setTitle('Message created')
       .addFields(
         { name: 'Channel', value: `#${channelName}`, inline: true },
         { name: 'Author', value: `${author} (${message.author.id})`, inline: true },
@@ -71,7 +71,7 @@ module.exports = {
         { name: 'Timestamp', value: timestamp, inline: false },
         { name: 'Content', value: message.content, inline: false }
       )
-      .setColor('#00ff00')
+      .setColor('#57f287')
       .setTimestamp()
 
     try {

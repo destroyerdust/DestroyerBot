@@ -13,25 +13,25 @@ const {
 const logger = require('../../../logger')
 
 /**
- * Get channel type name with emoji
+ * Get channel type name
  * @param {import('discord.js').Channel} channel - The channel to get type for
- * @returns {string} - Type name with emoji
+ * @returns {string} - Type name
  */
 function getChannelTypeName(channel) {
   const typeMap = {
-    [ChannelType.GuildText]: '💬 Text Channel',
-    [ChannelType.GuildVoice]: '🔊 Voice Channel',
-    [ChannelType.GuildCategory]: '📁 Category',
-    [ChannelType.GuildAnnouncement]: '📢 Announcement Channel',
-    [ChannelType.GuildStageVoice]: '🎭 Stage Channel',
-    [ChannelType.GuildForum]: '📋 Forum Channel',
-    [ChannelType.GuildMedia]: '🖼️ Media Channel',
-    [ChannelType.PublicThread]: '🧵 Public Thread',
-    [ChannelType.PrivateThread]: '🔒 Private Thread',
-    [ChannelType.GuildDirectory]: '📚 Directory Channel',
+    [ChannelType.GuildText]: 'Text channel',
+    [ChannelType.GuildVoice]: 'Voice channel',
+    [ChannelType.GuildCategory]: 'Category',
+    [ChannelType.GuildAnnouncement]: 'Announcement channel',
+    [ChannelType.GuildStageVoice]: 'Stage channel',
+    [ChannelType.GuildForum]: 'Forum channel',
+    [ChannelType.GuildMedia]: 'Media channel',
+    [ChannelType.PublicThread]: 'Public thread',
+    [ChannelType.PrivateThread]: 'Private thread',
+    [ChannelType.GuildDirectory]: 'Directory channel',
   }
 
-  return typeMap[channel.type] || `❓ Unknown (${channel.type})`
+  return typeMap[channel.type] || `Unknown (${channel.type})`
 }
 
 /**
@@ -98,7 +98,7 @@ module.exports = {
    */
   data: new SlashCommandBuilder()
     .setName('channel-info')
-    .setDescription('Display detailed information about a channel')
+    .setDescription('Show details about a channel')
     .setContexts([InteractionContextType.Guild])
     .addChannelOption((option) =>
       option
@@ -139,7 +139,7 @@ module.exports = {
       // Validate guild context
       if (!guild) {
         return interaction.reply({
-          content: '❌ This command can only be used in a server.',
+          content: 'This command can only be used in a server.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -147,7 +147,7 @@ module.exports = {
       // Validate channel exists and is accessible
       if (!requestedChannel) {
         return interaction.reply({
-          content: '❌ Channel not found. Please select a valid channel.',
+          content: 'Channel not found. Select a valid channel.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -156,7 +156,7 @@ module.exports = {
       const channel = guild.channels.cache.get(requestedChannel.id)
       if (!channel) {
         return interaction.reply({
-          content: '❌ Channel not found in this server.',
+          content: 'Channel not found in this server.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -164,7 +164,7 @@ module.exports = {
       // Check if bot can view the channel
       if (!channel.viewable) {
         return interaction.reply({
-          content: "❌ I don't have permission to view this channel.",
+          content: "I don't have permission to view this channel.",
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -187,9 +187,9 @@ module.exports = {
       const createdRelative = `<t:${Math.floor(channel.createdTimestamp / 1000)}:R>`
 
       embed.addFields(
-        { name: '🆔 Channel ID', value: `\`${channel.id}\``, inline: true },
-        { name: '📊 Position', value: channel.position?.toString() || 'N/A', inline: true },
-        { name: '📅 Created', value: `${createdAt}\n${createdRelative}`, inline: true }
+        { name: 'Channel ID', value: `\`${channel.id}\``, inline: true },
+        { name: 'Position', value: channel.position?.toString() || 'N/A', inline: true },
+        { name: 'Created', value: `${createdAt}\n${createdRelative}`, inline: true }
       )
 
       // Channel-specific information based on type
@@ -206,7 +206,7 @@ module.exports = {
       ) {
         if (channel.topic) {
           channelFields.push({
-            name: '📝 Topic',
+            name: 'Topic',
             value:
               channel.topic.length > 1024
                 ? channel.topic.substring(0, 1021) + '...'
@@ -216,12 +216,12 @@ module.exports = {
         }
 
         if (channel.nsfw) {
-          channelFields.push({ name: '🔞 NSFW', value: 'Yes', inline: true })
+          channelFields.push({ name: 'NSFW', value: 'Yes', inline: true })
         }
 
         if (channel.rateLimitPerUser > 0) {
           channelFields.push({
-            name: '🐌 Slowmode',
+            name: 'Slowmode',
             value: formatSlowmode(channel.rateLimitPerUser),
             inline: true,
           })
@@ -232,7 +232,7 @@ module.exports = {
           if (channel.availableTags?.length > 0) {
             const tagNames = channel.availableTags.map((tag) => tag.name).join(', ')
             channelFields.push({
-              name: '🏷️ Available Tags',
+              name: 'Available tags',
               value: tagNames.length > 100 ? tagNames.substring(0, 97) + '...' : tagNames,
               inline: false,
             })
@@ -240,7 +240,7 @@ module.exports = {
 
           if (channel.defaultReactionEmoji) {
             channelFields.push({
-              name: '😀 Default Reaction',
+              name: 'Default reaction',
               value: channel.defaultReactionEmoji.name || channel.defaultReactionEmoji.id,
               inline: true,
             })
@@ -251,25 +251,25 @@ module.exports = {
       // Voice channels
       if (channel.type === ChannelType.GuildVoice) {
         channelFields.push(
-          { name: '👥 Connected Members', value: stats.memberCount.toString(), inline: true },
-          { name: '🔊 Bitrate', value: `${channel.bitrate / 1000}kbps`, inline: true },
+          { name: 'Connected members', value: stats.memberCount.toString(), inline: true },
+          { name: 'Bitrate', value: `${channel.bitrate / 1000}kbps`, inline: true },
           {
-            name: '👤 User Limit',
+            name: 'User limit',
             value: channel.userLimit > 0 ? channel.userLimit.toString() : 'Unlimited',
             inline: true,
           }
         )
 
         if (channel.rtcRegion) {
-          channelFields.push({ name: '🌍 Region', value: channel.rtcRegion, inline: true })
+          channelFields.push({ name: 'Region', value: channel.rtcRegion, inline: true })
         }
       }
 
       // Stage channels
       if (channel.type === ChannelType.GuildStageVoice) {
         channelFields.push(
-          { name: '👥 On Stage', value: stats.memberCount.toString(), inline: true },
-          { name: '🎤 Stage Topic', value: channel.topic || 'None set', inline: false }
+          { name: 'On stage', value: stats.memberCount.toString(), inline: true },
+          { name: 'Stage topic', value: channel.topic || 'None set', inline: false }
         )
       }
 
@@ -277,21 +277,21 @@ module.exports = {
       if (channel.type === ChannelType.PublicThread || channel.type === ChannelType.PrivateThread) {
         channelFields.push(
           {
-            name: '👥 Member Count',
+            name: 'Member count',
             value: channel.memberCount?.toString() || 'Unknown',
             inline: true,
           },
           {
-            name: '💬 Message Count',
+            name: 'Message count',
             value: channel.messageCount?.toString() || 'Unknown',
             inline: true,
           },
-          { name: '📌 Archived', value: channel.archived ? 'Yes' : 'No', inline: true }
+          { name: 'Archived', value: channel.archived ? 'Yes' : 'No', inline: true }
         )
 
         if (channel.ownerId) {
           channelFields.push({
-            name: '👑 Owner',
+            name: 'Owner',
             value: `<@${channel.ownerId}>`,
             inline: true,
           })
@@ -307,16 +307,16 @@ module.exports = {
         ).size
 
         channelFields.push(
-          { name: '💬 Text Channels', value: textChannels.toString(), inline: true },
-          { name: '🔊 Voice Channels', value: voiceChannels.toString(), inline: true },
-          { name: '📺 Total Channels', value: childChannels.size.toString(), inline: true }
+          { name: 'Text channels', value: textChannels.toString(), inline: true },
+          { name: 'Voice channels', value: voiceChannels.toString(), inline: true },
+          { name: 'Total channels', value: childChannels.size.toString(), inline: true }
         )
       }
 
       // Add permission overwrites info
       if (stats.permissionOverwrites > 0) {
         channelFields.push({
-          name: '🔒 Permission Overwrites',
+          name: 'Permission overwrites',
           value: stats.permissionOverwrites.toString(),
           inline: true,
         })
@@ -331,7 +331,7 @@ module.exports = {
         const lastActivityRelative = `<t:${Math.floor(stats.lastActivity / 1000)}:R>`
 
         embed.addFields({
-          name: '🕒 Last Activity',
+          name: 'Last activity',
           value: `${lastActivity}\n${lastActivityRelative}`,
           inline: false,
         })
@@ -370,22 +370,9 @@ module.exports = {
         'Channel info command failed'
       )
 
-      // Provide user-friendly error response
-      const errorEmbed = new EmbedBuilder()
-        .setTitle('❌ Channel Info Unavailable')
-        .setColor(0xff0000)
-        .setDescription('Unable to load channel information at this time.')
-        .addFields({
-          name: '🔍 Try Again',
-          value: 'Please try the channel-info command again in a few moments.',
-          inline: false,
-        })
-        .setTimestamp()
-        .setFooter({ text: 'Channel Info System' })
-
       try {
         await interaction.reply({
-          embeds: [errorEmbed],
+          content: "Couldn't load channel information. Try again in a moment.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

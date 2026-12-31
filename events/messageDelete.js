@@ -76,16 +76,16 @@ module.exports = {
     }
 
     const embed = new EmbedBuilder()
-      .setTitle('Message Deleted')
+      .setTitle('Message deleted')
       .addFields(
         { name: 'Channel', value: `#${channelName}`, inline: true },
         { name: 'Author', value: `${author} (${message.author?.id || 'Unknown'})`, inline: true },
-        { name: 'Deleted By', value: deletedBy, inline: true },
+        { name: 'Deleted by', value: deletedBy, inline: true },
         { name: 'Message ID', value: messageId, inline: false },
         { name: 'Timestamp', value: timestamp, inline: false },
         { name: 'Content', value: message.content || 'Content not cached', inline: false }
       )
-      .setColor('#ff0000')
+      .setColor('#ed4245')
       .setTimestamp()
 
     try {

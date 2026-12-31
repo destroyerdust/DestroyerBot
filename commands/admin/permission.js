@@ -104,7 +104,7 @@ module.exports = {
         return await handleRemove(interaction)
       default:
         await interaction.reply({
-          content: '❌ Unknown subcommand.',
+          content: 'Unknown subcommand.',
           ephemeral: true,
         })
     }
@@ -126,8 +126,8 @@ async function handleList(interaction) {
     const disabledCommands = guildSettings.disabledCommands
 
     const embed = new EmbedBuilder()
-      .setTitle('📋 Command Permissions & Status')
-      .setDescription('Role restrictions and enable/disable status for commands in this server')
+      .setTitle('Command permissions')
+      .setDescription('Commands that are restricted or disabled in this server')
       .setColor(0x5865f2)
       .setTimestamp()
 
@@ -158,7 +158,7 @@ async function handleList(interaction) {
 
     if (allCommands.size === 0) {
       embed.setDescription(
-        'No command permissions have been configured yet. Default-restricted commands (like `/kick` and `/clean`) are owner-only.'
+        'No command permissions are set. Default-restricted commands such as `/kick` are server owner only.'
       )
     } else {
       // Sort commands: disabled first, then by name
@@ -170,27 +170,19 @@ async function handleList(interaction) {
 
       for (const [commandName, config] of sortedCommands) {
         const { roles, disabled } = config
-        let statusEmoji = ''
-        let statusText = ''
-
-        if (disabled) {
-          statusEmoji = '🚫'
-          statusText = ' **DISABLED**'
-        } else {
-          statusEmoji = '✅'
-        }
+        const statusText = disabled ? ' (disabled)' : ''
 
         if (roles === null) {
           // Default-restricted command with no specific roles
           embed.addFields({
-            name: `${statusEmoji} /${commandName}${statusText}`,
-            value: '🔒 Server owner only (default restriction)',
+            name: `/${commandName}${statusText}`,
+            value: 'Server owner only (default)',
             inline: false,
           })
         } else if (roles.length === 0) {
           embed.addFields({
-            name: `${statusEmoji} /${commandName}${statusText}`,
-            value: '✅ Everyone can use this command',
+            name: `/${commandName}${statusText}`,
+            value: 'Everyone',
             inline: false,
           })
         } else {
@@ -201,8 +193,8 @@ async function handleList(interaction) {
             })
             .join(', ')
           embed.addFields({
-            name: `${statusEmoji} /${commandName}${statusText}`,
-            value: `🔒 Restricted to: ${rolesMentions}`,
+            name: `/${commandName}${statusText}`,
+            value: `Restricted to: ${rolesMentions}`,
             inline: false,
           })
         }
@@ -233,7 +225,7 @@ async function handleList(interaction) {
       'Error listing command permissions'
     )
     await interaction.reply({
-      content: '❌ An error occurred while listing permissions.',
+      content: "Couldn't list permissions.",
       ephemeral: true,
     })
   }
@@ -252,7 +244,8 @@ async function handleReset(interaction) {
     await resetGuildPermissionsAsync(interaction.guild.id)
 
     await interaction.reply({
-      content: '✅ All command permissions have been reset. Everyone can now use all commands.',
+      content:
+        'Role restrictions cleared. Default-restricted commands such as `/kick` are server owner only again.',
       ephemeral: true,
     })
 
@@ -273,7 +266,7 @@ async function handleReset(interaction) {
       'Error resetting command permissions'
     )
     await interaction.reply({
-      content: '❌ An error occurred while resetting permissions.',
+      content: "Couldn't reset permissions.",
       ephemeral: true,
     })
   }
@@ -298,7 +291,7 @@ async function handleSet(interaction) {
     await setCommandRoleAsync(interaction.guild.id, commandName, role.id)
 
     await interaction.reply({
-      content: `✅ Role ${role} can now use the \`/${commandName}\` command.`,
+      content: `${role} can now use \`/${commandName}\`.`,
       ephemeral: true,
     })
 
@@ -323,7 +316,7 @@ async function handleSet(interaction) {
       'Error setting command role permission'
     )
     await interaction.reply({
-      content: '❌ An error occurred while setting the permission.',
+      content: "Couldn't set the permission.",
       ephemeral: true,
     })
   }
@@ -348,7 +341,7 @@ async function handleRemove(interaction) {
     await removeCommandRoleAsync(interaction.guild.id, commandName, role.id)
 
     await interaction.reply({
-      content: `✅ Role ${role} has been removed from the \`/${commandName}\` command.`,
+      content: `Removed ${role} from \`/${commandName}\`.`,
       ephemeral: true,
     })
 
@@ -373,7 +366,7 @@ async function handleRemove(interaction) {
       'Error removing command role permission'
     )
     await interaction.reply({
-      content: '❌ An error occurred while removing the permission.',
+      content: "Couldn't remove the permission.",
       ephemeral: true,
     })
   }

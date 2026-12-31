@@ -77,15 +77,15 @@ function buildApiUrl(endpoint, params) {
  */
 function getErrorMessage(status, resourceType = 'Resource', name = '', realm = '', region = '') {
   if (status === 404 && name && realm) {
-    return `❌ ${resourceType} "${name}" not found on realm "${realm}" in region ${region.toUpperCase()}.`
+    return `${resourceType} "${name}" not found on realm "${realm}" in region ${region.toUpperCase()}.`
   } else if (status === 404) {
-    return `❌ ${resourceType} not found or API error.`
+    return `${resourceType} not found or API error.`
   } else if (status === 429) {
-    return '⚠️ Raider.IO API rate limit exceeded. Please try again later.'
+    return 'Raider.IO rate limit reached. Try again later.'
   } else if (status >= 500) {
-    return '🔧 Raider.IO API is currently experiencing issues. Please try again later.'
+    return 'Raider.IO API is having problems. Try again later.'
   } else {
-    return `❌ ${resourceType} not found or API error.`
+    return `${resourceType} not found or API error.`
   }
 }
 

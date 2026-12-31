@@ -32,9 +32,8 @@ function chunkArray(array, size) {
  * @returns {string} - Formatted role string
  */
 function formatRole(role, position) {
-  const colorEmoji = role.hexColor && role.hexColor !== '#000000' ? '🔹' : '⚪'
   const memberCount = role.members.size
-  return `#${position} ${colorEmoji} ${role.name} (${memberCount} member${memberCount !== 1 ? 's' : ''})`
+  return `#${position} ${role.name} (${memberCount} member${memberCount !== 1 ? 's' : ''})`
 }
 
 /**
@@ -44,7 +43,7 @@ function formatRole(role, position) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('role-list')
-    .setDescription('Display a comprehensive list of all server roles')
+    .setDescription('List all roles in this server')
     .setContexts([InteractionContextType.Guild]),
   /**
    * Executes the role-list command
@@ -100,14 +99,14 @@ module.exports = {
 
       // Create embed
       const embed = new EmbedBuilder()
-        .setTitle(`🎭 ${guild.name} - Role List`)
+        .setTitle(`${guild.name} roles`)
         .setColor(guild.members.me?.displayColor || 0x5865f2)
         .setThumbnail(guild.iconURL({ size: 256 }))
 
       // Add summary field
       embed.addFields({
-        name: '📊 Role Summary',
-        value: `**Total Roles:** ${totalRoles}\n**With Members:** ${rolesWithMembers}\n**Colored Roles:** ${coloredRoles}`,
+        name: 'Summary',
+        value: `Total: ${totalRoles}\nWith members: ${rolesWithMembers}\nWith a color: ${coloredRoles}`,
         inline: true,
       })
 
@@ -118,7 +117,7 @@ module.exports = {
       roleChunks.forEach((chunk, index) => {
         const startPosition = index * 15 + 1
         const endPosition = Math.min((index + 1) * 15, totalRoles)
-        const fieldName = `🎯 Roles ${startPosition}-${endPosition}`
+        const fieldName = `Roles ${startPosition}-${endPosition}`
 
         const roleList = chunk
           .map((role, chunkIndex) => formatRole(role, startPosition + chunkIndex))
@@ -132,7 +131,7 @@ module.exports = {
       })
 
       embed.setFooter({
-        text: `Requested by ${interaction.user.username} • ${totalRoles} total roles`,
+        text: `Requested by ${interaction.user.username}`,
         iconURL: interaction.user.displayAvatarURL({
           size: 64,
           extension: 'png',
@@ -159,21 +158,9 @@ module.exports = {
         timestamp: new Date().toISOString(),
       })
 
-      const errorEmbed = new EmbedBuilder()
-        .setTitle('❌ Role List Unavailable')
-        .setColor(0xff0000)
-        .setDescription('Unable to load role list at this time.')
-        .addFields({
-          name: '🔍 Try Again',
-          value: 'Please try the role-list command again in a few moments.',
-          inline: false,
-        })
-        .setTimestamp()
-        .setFooter({ text: 'Role List System' })
-
       try {
         await interaction.reply({
-          embeds: [errorEmbed],
+          content: "Couldn't load the role list. Try again in a moment.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

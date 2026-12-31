@@ -14,11 +14,6 @@ const logger = require('../../logger')
 const { Query } = require('@tcgdex/sdk')
 const { sdk, getSeriesCached, getLatestSetCached } = require('../../utils/pokemonApi')
 
-const COLORS = {
-  SUCCESS: 0x00ff00,
-  ERROR: 0xff0000,
-}
-
 const TIMEOUTS = {
   AUTOCOMPLETE: 2800, // Leave 200ms buffer for Discord's 3s limit
   API_FETCH: 8000, // 8 second timeout for API calls
@@ -55,7 +50,7 @@ const formatAttacks = (attacks) => {
       const cost = attack.cost && attack.cost.length > 0 ? attack.cost.join(' + ') : FALLBACK
       const damage = attack.damage ?? FALLBACK
       const effect = attack.effect ? `\n${attack.effect}` : ''
-      return `• ${attack.name} (${cost}) — ${damage}${effect}`
+      return `• ${attack.name} (${cost}): ${damage}${effect}`
     })
     .join('\n\n')
 
@@ -157,7 +152,7 @@ async function handleError(interaction, error, context) {
     'Pokemon command error'
   )
 
-  const message = 'An error occurred while fetching data. Please try again later.'
+  const message = "Couldn't get card data. Try again later."
 
   try {
     if (interaction.deferred || interaction.replied) {
@@ -180,7 +175,7 @@ async function handleSearch(interaction) {
 
   if (!query || query.trim().length === 0) {
     return interaction.editReply({
-      content: 'Please provide a valid search term.',
+      content: 'Enter a valid search term.',
     })
   }
 
@@ -191,7 +186,7 @@ async function handleSearch(interaction) {
   if (!results || results.length === 0) {
     logger.info({ query, user: user.id }, 'No results found')
     return interaction.editReply({
-      content: `No Pokemon card found for "${query}". Please try a different search term.`,
+      content: `No Pokemon card found for "${query}". Try a different search term.`,
     })
   }
 
@@ -249,7 +244,7 @@ async function handleSeries(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(series.name)
-    .setColor(COLORS.SUCCESS)
+    .setColor(0x5865f2)
     .addFields(
       {
         name: 'Series ID',
@@ -262,7 +257,7 @@ async function handleSeries(interaction) {
         inline: true,
       },
       {
-        name: 'Total Cards',
+        name: 'Total cards',
         value: totalCardsValue,
         inline: true,
       }
@@ -274,7 +269,7 @@ async function handleSeries(interaction) {
   if (sets.length > 0) {
     const setPreview = formatSetPreview(sets)
     embed.addFields({
-      name: 'Set Preview',
+      name: 'Set preview',
       value: setPreview,
     })
   }
@@ -314,17 +309,15 @@ async function handleLatest(interaction) {
 
     // Map specific error types to user-friendly messages
     const errorMessages = {
-      'API fetch timeout':
-        'The request timed out. The Pokemon TCG API may be slow right now. Please try again in a moment.',
+      'API fetch timeout': 'The request timed out. Try again in a moment.',
       'No series data available': 'No series data available to determine the latest set.',
       'Latest series missing ID': 'Series data is missing required identifiers.',
       'No sets found in latest series': 'No sets found for the latest series.',
-      'Latest set missing ID': 'Latest set data is incomplete. Please try again later.',
+      'Latest set missing ID': 'Latest set data is incomplete. Try again later.',
     }
 
     const userMessage =
-      errorMessages[error.message] ??
-      'Unable to fetch the latest set details right now. Please try again later.'
+      errorMessages[error.message] ?? "Couldn't get the latest set. Try again later."
 
     return interaction.editReply({ content: userMessage })
   }
@@ -334,7 +327,7 @@ async function handleLatest(interaction) {
   const abbreviation = latestSetDetails.abbreviation?.official ?? latestSetDetails.abbreviation?.id
   const embed = new EmbedBuilder()
     .setTitle(latestSetDetails.name ?? latestSet.name ?? 'Unknown Set')
-    .setColor(COLORS.SUCCESS)
+    .setColor(0x5865f2)
     .addFields(
       { name: 'Set ID', value: latestSetDetails.id ?? latestSet.id ?? FALLBACK, inline: true },
       { name: 'Release', value: releaseLabel, inline: true },
@@ -381,7 +374,7 @@ async function sendCardEmbed(interaction, item, source) {
     .setDescription(
       item.set?.name ? `${item.set.name} • #${item.localId ?? FALLBACK}` : 'Pokemon TCG Card'
     )
-    .setColor(COLORS.SUCCESS)
+    .setColor(0x5865f2)
     .setImage(imageUrl)
     .setFooter({
       text: `ID: ${item.id} • Requested by ${user.username}`,
@@ -403,7 +396,7 @@ async function sendCardEmbed(interaction, item, source) {
     if (tcgplayer.updated) {
       const updatedDate = new Date(tcgplayer.updated).toISOString().split('T')[0]
       embed.addFields({
-        name: 'TCGplayer Updated',
+        name: 'TCGplayer updated',
         value: updatedDate,
         inline: true,
       })
@@ -439,7 +432,7 @@ async function sendCardEmbed(interaction, item, source) {
 
   if (item.evolveFrom) {
     embed.addFields({
-      name: 'Evolves From',
+      name: 'Evolves from',
       value: item.evolveFrom,
       inline: true,
     })
@@ -448,7 +441,7 @@ async function sendCardEmbed(interaction, item, source) {
   if (item.abilities && item.abilities.length > 0) {
     const ability = item.abilities[0]
     embed.addFields({
-      name: `Ability — ${ability.name}`,
+      name: `Ability: ${ability.name}`,
       value: truncate(ability.effect),
     })
   }

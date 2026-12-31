@@ -15,12 +15,11 @@ const logger = require('../../logger')
 
 /**
  * Command groups in display order, matching the DestroyerBot website
- * @type {Array<{category: string, emoji: string, subcategories: Array<{name: string, commands: string[]}>}>}
+ * @type {Array<{category: string, subcategories: Array<{name: string, commands: string[]}>}>}
  */
 const COMMAND_GROUPS = [
   {
     category: 'Server info',
-    emoji: 'ℹ️',
     subcategories: [
       { name: 'Server and channels', commands: ['server-info', 'channel-info'] },
       { name: 'Members', commands: ['user-info', 'avatar-info'] },
@@ -29,7 +28,6 @@ const COMMAND_GROUPS = [
   },
   {
     category: 'Management',
-    emoji: '🛡️',
     subcategories: [
       { name: 'Members and messages', commands: ['kick', 'setnick', 'clean'] },
       { name: 'Logs and welcome', commands: ['log', 'welcome'] },
@@ -38,7 +36,6 @@ const COMMAND_GROUPS = [
   },
   {
     category: 'Games',
-    emoji: '🎮',
     subcategories: [
       { name: 'World of Warcraft', commands: ['rio', 'wow'] },
       { name: 'Cards and dice', commands: ['pokemon', 'archidekt', 'roll'] },
@@ -46,7 +43,6 @@ const COMMAND_GROUPS = [
   },
   {
     category: 'Utility',
-    emoji: '🛠️',
     subcategories: [
       { name: 'Bot', commands: ['help', 'ping', 'bot-stats'] },
       { name: 'Weather', commands: ['weather'] },
@@ -54,17 +50,6 @@ const COMMAND_GROUPS = [
     ],
   },
 ]
-
-const USAGE_TIPS = {
-  name: '💡 Usage Tips',
-  value: [
-    '• **Slash Commands**: Start with `/` and select from the autocomplete menu',
-    '• **Permissions**: Some commands require specific roles or server ownership',
-    '• **Context**: Commands work in both servers and direct messages (where applicable)',
-    '• **Help**: Each command shows its own help when you start typing it',
-  ].join('\n'),
-  inline: false,
-}
 
 /**
  * Build the fields for one group, splitting lists that exceed the 1024-character field limit
@@ -101,7 +86,7 @@ module.exports = {
    */
   data: new SlashCommandBuilder()
     .setName('help')
-    .setDescription('Display comprehensive information about all available bot commands')
+    .setDescription('List all bot commands')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.BotDM,
@@ -153,7 +138,7 @@ module.exports = {
       // Take each group's commands in display order; whatever is left over belongs in "Other"
       const groupedFields = []
       const shownCategories = new Set()
-      for (const { category, emoji, subcategories } of COMMAND_GROUPS) {
+      for (const { category, subcategories } of COMMAND_GROUPS) {
         for (const { name, commands } of subcategories) {
           const lines = commands
             .filter((cmd) => commandLines.has(cmd))
@@ -162,7 +147,7 @@ module.exports = {
 
           commands.forEach((cmd) => commandLines.delete(cmd))
           shownCategories.add(category)
-          groupedFields.push(...buildFields(`${emoji} ${category}: ${name}`, lines.length, lines))
+          groupedFields.push(...buildFields(`${category}: ${name}`, lines.length, lines))
         }
       }
       const otherLines = [...commandLines.values()]
@@ -170,9 +155,9 @@ module.exports = {
 
       // Build help embed with modern EmbedBuilder API
       const embed = new EmbedBuilder()
-        .setTitle('🤖 Bot Commands & Features')
+        .setTitle('Commands')
         .setDescription(
-          'Here are all available slash commands organized by category. Use `/command-name` to execute any command.'
+          'Type `/` and pick a command. Some need a specific role or server ownership, and some only work in servers.'
         )
         .setColor(0x5865f2) // Discord blurple
         .setFooter({
@@ -187,11 +172,7 @@ module.exports = {
       do {
         const lines = otherLines.slice(0, otherLines.length - hidden)
         if (hidden > 0) lines.push(`…and ${hidden} more`)
-        fields = [
-          ...groupedFields,
-          ...buildFields('📋 Other', otherLines.length, lines),
-          USAGE_TIPS,
-        ]
+        fields = [...groupedFields, ...buildFields('Other', otherLines.length, lines)]
       } while (
         (fields.length > 25 || embedLength({ ...embed.data, fields }) > 6000) &&
         ++hidden <= otherLines.length
@@ -227,22 +208,9 @@ module.exports = {
         'Help command failed'
       )
 
-      // Provide user-friendly error response
-      const errorEmbed = new EmbedBuilder()
-        .setTitle('❌ Help Unavailable')
-        .setColor(0xff0000)
-        .setDescription('Unable to load command information at this time.')
-        .addFields({
-          name: '🔍 Try Again',
-          value: 'Please try the help command again in a few moments.',
-          inline: false,
-        })
-        .setTimestamp()
-        .setFooter({ text: 'Help system' })
-
       try {
         await interaction.reply({
-          embeds: [errorEmbed],
+          content: "Couldn't load the command list. Try again in a moment.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

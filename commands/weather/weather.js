@@ -74,7 +74,7 @@ module.exports = {
 
       if (!rawContact || !contactEmailRegex.test(rawContact)) {
         const errorMessage =
-          'NOMINATIM_CONTACT is required and must be a valid email (example: support@example.com). Please set it in your environment before using /weather.'
+          'NOMINATIM_CONTACT is required and must be a valid email (example: support@example.com). Set it in your environment before using /weather.'
         logger.error(
           { providedContact: rawContact || null },
           'Missing or invalid NOMINATIM_CONTACT for Nominatim requests'
@@ -122,12 +122,12 @@ module.exports = {
         if (geoResponse.status === 403 || geoResponse.status === 429) {
           return interaction.editReply({
             content:
-              'Geocoding service temporarily refused the request (rate limited or blocked). Please wait a moment and try again.',
+              'Geocoding service temporarily refused the request (rate limited or blocked). Wait a moment and try again.',
             flags: MessageFlags.Ephemeral,
           })
         }
         return interaction.editReply({
-          content: 'Failed to geocode the location. Please try a different city name.',
+          content: "Couldn't find that location. Try a different city name.",
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -143,7 +143,7 @@ module.exports = {
           'Geocoding returned no results'
         )
         return interaction.editReply({
-          content: `Could not find coordinates for "${location}". Please check the city name and try again.`,
+          content: `Could not find coordinates for "${location}". Check the city name and try again.`,
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -199,8 +199,7 @@ module.exports = {
         )
         if (weatherResponse.status === 401 || weatherResponse.status === 403) {
           return interaction.editReply({
-            content:
-              'Pirate Weather API key is invalid or missing. Please configure your key in .env.',
+            content: 'Pirate Weather API key is invalid or missing. Configure your key in .env.',
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -302,17 +301,14 @@ module.exports = {
 
       const embed = new EmbedBuilder()
         .setTitle(`${weatherIcon} Weather in ${display_name}`)
-        .setColor(validAlerts.length > 0 ? 0xff0000 : embedColor) // Red if alerts exist
+        .setColor(validAlerts.length > 0 ? 0xed4245 : embedColor) // Red if alerts exist
         .setTimestamp()
-        .setFooter({
-          text: 'Powered by Pirate Weather',
-          iconURL: 'https://i.imgur.com/placeholder.png', // Could add a weather API icon
-        })
+        .setFooter({ text: 'Data from Pirate Weather' })
 
       // Add alert fields if alerts exist
       if (validAlerts.length > 0) {
         embed.addFields({
-          name: '⚠️ Active Weather Alerts',
+          name: 'Active weather alerts',
           value: `${validAlerts.length} ${validAlerts.length === 1 ? 'alert' : 'alerts'} active`,
           inline: false,
         })
@@ -323,10 +319,10 @@ module.exports = {
           const regionCount = alert.regions?.length || 0
           const regionText =
             regionCount > 0
-              ? `🔗 Affects ${regionCount} ${regionCount === 1 ? 'region' : 'regions'}`
+              ? `Affects ${regionCount} ${regionCount === 1 ? 'region' : 'regions'}`
               : 'No affected regions'
 
-          const alertValue = `${expiresIn === 'Expired' ? '**EXPIRED**' : `Expires in ${expiresIn}`}\n${regionText}${alert.uri ? `\n[View Details](${alert.uri})` : ''}`
+          const alertValue = `${expiresIn === 'Expired' ? 'Expired' : `Expires in ${expiresIn}`}\n${regionText}${alert.uri ? `\n[Details](${alert.uri})` : ''}`
 
           embed.addFields({
             name: `${severityBadge} ${alert.title}`,
@@ -349,34 +345,34 @@ module.exports = {
         const currently = data.currently
         embed.addFields(
           {
-            name: '🌡️ Temperature',
+            name: 'Temperature',
             value: `**${Math.round(currently.temperature)}${tempUnit}**\nFeels like ${Math.round(currently.apparentTemperature)}${tempUnit}`,
             inline: true,
           },
           {
-            name: '💧 Humidity',
+            name: 'Humidity',
             value: `${Math.round((currently.humidity || 0) * 100)}%`,
             inline: true,
           },
           {
-            name: '💨 Wind Speed',
+            name: 'Wind speed',
             value: `${(currently.windSpeed || 0).toFixed(1)} ${speedUnit}`,
             inline: true,
           }
         )
         embed.addFields(
           {
-            name: '📊 Pressure',
+            name: 'Pressure',
             value: `${Math.round(currently.pressure || 0)} hPa`,
             inline: true,
           },
           {
-            name: '☁️ Cloud Cover',
+            name: 'Cloud cover',
             value: `${Math.round((currently.cloudCover || 0) * 100)}%`,
             inline: true,
           },
           {
-            name: '👁️ Visibility',
+            name: 'Visibility',
             value: `${Math.round(currently.visibility || 0)} km`,
             inline: true,
           }
@@ -385,7 +381,7 @@ module.exports = {
         // Add UV index if available and relevant
         if (currently.uvIndex !== undefined && currently.uvIndex > 0) {
           embed.addFields({
-            name: '🕶️ UV Index',
+            name: 'UV index',
             value: `${currently.uvIndex} ${currently.uvIndex <= 2 ? '(Low)' : currently.uvIndex <= 5 ? '(Moderate)' : currently.uvIndex <= 7 ? '(High)' : currently.uvIndex <= 10 ? '(Very High)' : '(Extreme)'}`,
             inline: true,
           })
@@ -396,7 +392,7 @@ module.exports = {
           embed.setDescription(`**${currently.summary}**`)
         }
       } else {
-        embed.setDescription('❌ Current weather data not available for this location.')
+        embed.setDescription('No current weather data for this location.')
       }
 
       await interaction.editReply({ embeds: [embed], flags: MessageFlags.Ephemeral })
@@ -421,7 +417,7 @@ module.exports = {
         'Weather command error'
       )
       await interaction.editReply({
-        content: 'An error occurred while fetching weather data. Please try again later.',
+        content: "Couldn't get the weather. Try again later.",
         flags: MessageFlags.Ephemeral,
       })
     }

@@ -23,12 +23,12 @@ module.exports = {
     const age = invite.maxAge === 0 ? 'Forever' : `${invite.maxAge}s`
 
     const embed = new EmbedBuilder()
-      .setTitle('Invite Deleted')
+      .setTitle('Invite deleted')
       .setDescription(`**Invite deleted for** ${invite.channel}`)
       .addFields(
         { name: 'Code', value: invite.code, inline: true },
         { name: 'Inviter', value: inviter ? `${inviter.tag}` : 'Unknown', inline: true },
-        { name: 'Max Uses', value: `${uses}`, inline: true },
+        { name: 'Max uses', value: `${uses}`, inline: true },
         { name: 'Expires', value: `${age}`, inline: true }
       )
       .setFooter({ text: `User ID: ${inviter ? inviter.id : 'Unknown'}` })
