@@ -11,8 +11,17 @@ const Birthday = require('../models/Birthday')
 const GuildSettings = require('../models/GuildSettings')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
 const { fetchMember, getRoleProblem } = require('./autorole')
-const { getAge, getBirthdaysOn, getNextDate, getPostTime } = require('./birthdayDates')
+const {
+  MONTHS,
+  checkDate,
+  getAge,
+  getBirthdaysOn,
+  getNextDate,
+  getPostTime,
+  getToday,
+} = require('./birthdayDates')
 const { getConnectionStatus } = require('./database')
+const { getBirthdayAsync } = require('./guildSettings')
 const { fetchMembers, fillPlaceholdersOnce, getChannelProblem } = require('./leveling')
 const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
@@ -27,13 +36,50 @@ const MAX_MENTIONS = 100 // Discord's limit for allowed_mentions
 
 const UNAVAILABLE = 'Birthdays are unavailable right now. Try again later.'
 
+const formatDate = ({ month, day }) => `${MONTHS[month - 1]} ${day}`
+
 /**
- * Save a birthday. The member's privacy settings are kept
- * @param {{guildId: string, userId: string}} ids
- * @param {{month: number, day: number, year: number|null}} date
+ * Add the options that setBirthday reads
+ * @param {import('discord.js').SlashCommandSubcommandBuilder} subcommand
  */
-async function setBirthday(ids, { month, day, year }) {
-  await Birthday.updateOne(ids, { $set: { month, day, year, leftAt: null } }, { upsert: true })
+function addDateOptions(subcommand) {
+  return subcommand
+    .addIntegerOption((option) =>
+      option
+        .setName('month')
+        .setDescription('The month')
+        .setRequired(true)
+        .addChoices(MONTHS.map((name, index) => ({ name, value: index + 1 })))
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName('day')
+        .setDescription('The day of the month')
+        .setRequired(true)
+        .setMinValue(1)
+        .setMaxValue(31)
+    )
+    .addIntegerOption((option) =>
+      option.setName('year').setDescription('The birth year, only needed to show an age')
+    )
+}
+
+/**
+ * Check and save the birthday that someone entered. The member's privacy settings are kept
+ * @param {{guildId: string, userId: string}} ids
+ * @param {import('discord.js').CommandInteractionOptionResolver} options
+ * @returns {Promise<{problem: string|null, date: string}>} What is wrong with it, and the date as text
+ */
+async function setBirthday(ids, options) {
+  const month = options.getInteger('month')
+  const day = options.getInteger('day')
+  const year = options.getInteger('year')
+  const { timezone } = await getBirthdayAsync(ids.guildId)
+  const problem = checkDate({ month, day, year }, getToday(timezone))
+  if (!problem) {
+    await Birthday.updateOne(ids, { $set: { month, day, year, leftAt: null } }, { upsert: true })
+  }
+  return { problem, date: `${formatDate({ month, day })}${year ? `, ${year}` : ''}` }
 }
 
 /**
@@ -378,6 +424,8 @@ registerJobHandler(ROLE_REMOVAL_JOB_TYPE, removeBirthdayRole)
 
 module.exports = {
   UNAVAILABLE,
+  formatDate,
+  addDateOptions,
   setBirthday,
   removeBirthday,
   setPrivacy,

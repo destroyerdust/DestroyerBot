@@ -1,10 +1,11 @@
-const { MessageFlags, PermissionFlagsBits } = require('discord.js')
+const { PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { LEVEL_STARTS, MAX_XP, getLevelProgress } = require('./levelCurve')
+const { runCommand } = require('./runCommand')
 const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -469,25 +470,16 @@ async function getLeaderboard(guildId, wantedPage) {
  * @param {(settings: Object, reply: (content: string) => Promise) => Promise} run - `reply` is private
  * @param {{isPublic?: boolean}} [options] - Whether `interaction.editReply` is public
  */
-async function runLevelingCommand(interaction, run, { isPublic = false } = {}) {
-  await interaction.deferReply(isPublic ? {} : { flags: MessageFlags.Ephemeral })
-  const reply = async (content) => {
-    if (!isPublic) return interaction.editReply({ content })
-    // Discord can't make a public answer private later
-    await interaction.deleteReply()
-    return interaction.followUp({ content, flags: MessageFlags.Ephemeral })
-  }
-  try {
-    const settings = await getLevelingAsync(interaction.guild.id)
-    if (!settings.enabled) await reply('Leveling is turned off in this server.')
-    else await run(settings, reply)
-  } catch (error) {
-    logger.error(
-      { guildId: interaction.guild.id, command: interaction.commandName, error: error.message },
-      'Error running a leveling command'
-    )
-    if (!interaction.replied) await reply(UNAVAILABLE)
-  }
+async function runLevelingCommand(interaction, run, { isPublic } = {}) {
+  await runCommand(
+    interaction,
+    async (reply) => {
+      const settings = await getLevelingAsync(interaction.guild.id)
+      if (!settings.enabled) await reply('Leveling is turned off in this server.')
+      else await run(settings, reply)
+    },
+    { unavailable: UNAVAILABLE, isPublic }
+  )
 }
 
 registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {

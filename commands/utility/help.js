@@ -32,6 +32,7 @@ const COMMAND_GROUPS = [
       { name: 'Members and messages', commands: ['kick', 'setnick', 'clean'] },
       { name: 'Logs and welcome', commands: ['log', 'welcome', 'autorole', 'rolemenu'] },
       { name: 'Leveling', commands: ['rank', 'leaderboard', 'leveling', 'xp'] },
+      { name: 'Birthdays', commands: ['birthday', 'birthday-admin'] },
       { name: 'Command access', commands: ['permission', 'togglecommand'] },
     ],
   },
