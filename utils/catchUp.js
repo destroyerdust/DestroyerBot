@@ -2,6 +2,7 @@ const mongoose = require('mongoose')
 const logger = require('../logger')
 const { checkWaitingMembers, loadMembersForRestore } = require('./autorole')
 const leveling = require('./leveling')
+const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 
 // One after another, because autorole sends a member's full role list and could undo a reward role
@@ -10,6 +11,7 @@ const STEPS = [
   ['members who were in rules screening', checkWaitingMembers],
   ['member lists for restoring roles', loadMembersForRestore],
   ['leveling', leveling.catchUp],
+  ['role menus', roleMenu.catchUp],
 ]
 
 async function catchUp(client) {
