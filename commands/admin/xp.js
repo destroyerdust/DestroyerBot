@@ -13,6 +13,7 @@ const {
 } = require('discord.js')
 const { getLevelingAsync } = require('../../utils/guildSettings')
 const {
+  MAX_XP,
   UNAVAILABLE,
   changeXp,
   getLevelProgress,
@@ -36,7 +37,7 @@ const addMemberOptions = (subcommand, minAmount) =>
         .setDescription('How much XP')
         .setRequired(true)
         .setMinValue(minAmount)
-        .setMaxValue(1_000_000_000)
+        .setMaxValue(MAX_XP)
     )
 
 /**

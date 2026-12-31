@@ -445,6 +445,7 @@ registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
 })
 
 module.exports = {
+  MAX_XP,
   UNAVAILABLE,
   getChannelProblem,
   getLevelProgress,
