@@ -46,7 +46,7 @@ async function safeParseJson(response) {
 async function fetchDeck(deckId) {
   const parsedId = typeof deckId === 'string' ? Number(deckId) : deckId
   if (!Number.isInteger(parsedId) || parsedId <= 0) {
-    throw new Error('Invalid deck ID. Please provide a positive deck ID.')
+    throw new Error('Invalid deck ID. Enter a positive deck ID.')
   }
 
   const url = `${ARCHIDEKT_BASE_URL}/${deckId}/`
@@ -85,7 +85,7 @@ function summarizeCards(cards) {
         : name
     const manaCost = card.card?.oracleCard?.manaCost || ''
     const types = card.card?.oracleCard?.types?.join(', ') || 'Unknown type'
-    return `✦ x${card.quantity} • ${link} ${manaCost} — ${types}`.trim()
+    return `x${card.quantity} • ${link} ${manaCost} • ${types}`.trim()
   })
 
   let summary = ''
@@ -128,10 +128,9 @@ function buildDeckEmbed(deck) {
       .join(', ') || 'N/A'
 
   const embed = new EmbedBuilder()
-    .setTitle(`🃏 ${deck.name || 'Unknown Deck'}`)
+    .setTitle(deck.name || 'Unknown deck')
     .setURL(`https://archidekt.com/decks/${deck.id || ''}`)
-    .setColor(0x009688)
-    .setDescription('Archidekt deck overview')
+    .setColor(0x5865f2)
     .addFields(
       { name: 'Deck ID', value: `${deck.id}`, inline: true },
       { name: 'Cards', value: `${totalCards}`, inline: true },
@@ -166,10 +165,10 @@ function buildSearchEmbed(deck, query, matches) {
   const summary = summarizeCards(matches)
 
   const embed = new EmbedBuilder()
-    .setTitle(`🔍 ${deck.name || 'Deck'} — Search`)
+    .setTitle(`${deck.name || 'Deck'}: card search`)
     .setURL(`https://archidekt.com/decks/${deck.id || ''}`)
-    .setColor(0x4caf50)
-    .setDescription(`Results for "${query}" (found ${matches.length})`)
+    .setColor(0x5865f2)
+    .setDescription(`${matches.length} found for "${query}"`)
 
   if (summary) {
     embed.addFields({ name: 'Matches', value: summary, inline: false })
@@ -178,7 +177,7 @@ function buildSearchEmbed(deck, query, matches) {
   if (moreCount > 0) {
     embed.addFields({
       name: 'More',
-      value: `${moreCount} additional result(s) not shown.`,
+      value: `${moreCount} not shown`,
       inline: false,
     })
   }
@@ -201,7 +200,7 @@ function buildSearchEmbed(deck, query, matches) {
 async function handleLink(interaction, deckId, alias, makeDefault) {
   if (!deckId || deckId <= 0) {
     return interaction.reply({
-      content: '❌ Please provide a valid Archidekt deck ID to link.',
+      content: 'Enter a valid Archidekt deck ID to link.',
       flags: MessageFlags.Ephemeral,
     })
   }
@@ -219,7 +218,7 @@ async function handleLink(interaction, deckId, alias, makeDefault) {
     )
 
     await interaction.editReply(
-      `✅ Linked deck **${deck.name || deck.id}** (ID: ${deck.id})${
+      `Linked deck **${deck.name || deck.id}** (ID: ${deck.id})${
         deck.owner?.username ? ` by ${deck.owner.username}` : ''
       }${alias ? ` with alias **${alias}**` : ''}${makeDefault ? ' and set as default.' : '.'}`
     )
@@ -228,9 +227,7 @@ async function handleLink(interaction, deckId, alias, makeDefault) {
       { error: error.message, deckId, userId: interaction.user.id },
       'Archidekt link command error'
     )
-    await interaction.editReply(
-      '❌ Unable to link that deck. Please confirm the deck ID is correct and try again.'
-    )
+    await interaction.editReply("Couldn't link that deck. Check the deck ID and try again.")
   }
 }
 
@@ -244,7 +241,7 @@ async function handleLink(interaction, deckId, alias, makeDefault) {
 async function handleUnlink(interaction, deckId, alias) {
   if (!deckId && !alias) {
     await interaction.reply({
-      content: '❌ Provide a `deck` (ID or alias) to unlink.',
+      content: 'Provide a `deck` (ID or alias) to unlink.',
       flags: MessageFlags.Ephemeral,
     })
     return
@@ -255,7 +252,7 @@ async function handleUnlink(interaction, deckId, alias) {
     alias,
   })
   await interaction.reply({
-    content: '🗑️ Updated your linked Archidekt decks.',
+    content: 'Updated your linked Archidekt decks.',
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -276,13 +273,13 @@ async function handleDefault(interaction, deckId, alias) {
     })
     if (!updated) {
       await interaction.reply({
-        content: '❌ No linked deck found matching that deck ID or alias.',
+        content: 'No linked deck found matching that deck ID or alias.',
         flags: MessageFlags.Ephemeral,
       })
       return
     }
     await interaction.reply({
-      content: '✅ Default deck updated.',
+      content: 'Default deck updated.',
       flags: MessageFlags.Ephemeral,
     })
   } else {
@@ -290,14 +287,14 @@ async function handleDefault(interaction, deckId, alias) {
     if (!currentDefault) {
       await interaction.reply({
         content:
-          'ℹ️ You do not have a linked Archidekt deck. Use `/archidekt link deck_id:<id>` to set one.',
+          'You do not have a linked Archidekt deck. Use `/archidekt link deck_id:<id>` to set one.',
         flags: MessageFlags.Ephemeral,
       })
     } else {
       const name = currentDefault.deckName || currentDefault.deckId
       const owner = currentDefault.deckOwner ? ` by ${currentDefault.deckOwner}` : ''
       await interaction.reply({
-        content: `✅ Your default deck is **${name}** (ID: ${currentDefault.deckId})${owner}.`,
+        content: `Your default deck is **${name}** (ID: ${currentDefault.deckId})${owner}.`,
         flags: MessageFlags.Ephemeral,
       })
     }
@@ -313,7 +310,7 @@ async function handleList(interaction) {
   const decks = await getUserDecksAsync(interaction.user.id)
   if (!decks || decks.length === 0) {
     await interaction.reply({
-      content: 'ℹ️ You have no linked decks. Use `/archidekt link deck_id:<id>` to add one.',
+      content: 'You have no linked decks. Use `/archidekt link deck_id:<id>` to add one.',
       flags: MessageFlags.Ephemeral,
     })
     return
@@ -323,7 +320,7 @@ async function handleList(interaction) {
     const name = d.deckName || d.deckId
     const owner = d.deckOwner ? ` by ${d.deckOwner}` : ''
     const aliasLabel = d.alias ? ` (alias: ${d.alias})` : ''
-    const defaultMark = d.isDefault ? ' ⭐' : ''
+    const defaultMark = d.isDefault ? ' (default)' : ''
     return `• ${name} (ID: ${d.deckId})${aliasLabel}${owner}${defaultMark}`
   })
 
@@ -349,7 +346,7 @@ async function handleDeck(interaction, deckId, alias) {
 
     if (!resolved || !resolved.deck?.deckId) {
       await interaction.editReply(
-        '❌ Please provide a valid Archidekt deck ID or link one with `/archidekt link`.'
+        'Enter a valid Archidekt deck ID or link one with `/archidekt link`.'
       )
       return
     }
@@ -379,7 +376,7 @@ async function handleDeck(interaction, deckId, alias) {
 async function handleSearch(interaction, query, deckId, alias) {
   if (!query || query.trim().length === 0) {
     return interaction.reply({
-      content: '❌ Please provide a card name to search for.',
+      content: 'Enter a card name to search for.',
       flags: MessageFlags.Ephemeral,
     })
   }
@@ -392,7 +389,7 @@ async function handleSearch(interaction, query, deckId, alias) {
 
     if (!resolved || !resolved.deck?.deckId) {
       await interaction.editReply(
-        '❌ Please provide a valid Archidekt deck ID or link one with `/archidekt link`.'
+        'Enter a valid Archidekt deck ID or link one with `/archidekt link`.'
       )
       return
     }
@@ -402,15 +399,13 @@ async function handleSearch(interaction, query, deckId, alias) {
     const matches = filterCardsByName(cards, query)
 
     if (matches.length === 0) {
-      const prefix =
+      const deckLabel =
         resolved.source === 'default'
-          ? 'Using your default deck: '
+          ? 'your default deck'
           : resolved.source === 'alias'
-            ? 'Using your linked deck: '
-            : ''
-      await interaction.editReply(
-        `${prefix}❌ No cards matching "${query}" were found in this deck.`
-      )
+            ? 'your linked deck'
+            : 'this deck'
+      await interaction.editReply(`No cards matching "${query}" in ${deckLabel}.`)
       return
     }
 
@@ -447,8 +442,7 @@ async function handleError(interaction, error, deckId, subcommand) {
     'Archidekt command error'
   )
 
-  const errorMessage =
-    '❌ Unable to fetch Archidekt data right now. Please check the deck ID and try again.'
+  const errorMessage = "Couldn't get data from Archidekt. Check the deck ID and try again."
 
   try {
     if (interaction.deferred || interaction.replied) {
@@ -468,7 +462,7 @@ async function handleError(interaction, error, deckId, subcommand) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('archidekt')
-    .setDescription('🔮 Look up Archidekt decks and search for cards')
+    .setDescription('Look up Archidekt decks and search for cards')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -477,7 +471,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('deck')
-        .setDescription('Get a quick summary for a deck')
+        .setDescription('Show a deck summary')
         .addStringOption((option) =>
           option.setName('deck').setDescription('Deck ID or Alias').setAutocomplete(true)
         )
@@ -647,7 +641,7 @@ module.exports = {
       default:
         logger.warn({ subcommand }, 'Unknown Archidekt subcommand')
         await interaction.reply({
-          content: '❌ Unknown subcommand.',
+          content: 'Unknown subcommand.',
           flags: MessageFlags.Ephemeral,
         })
     }

@@ -47,7 +47,7 @@ module.exports = {
             'User blocked from using command due to permissions'
           )
           return interaction.reply({
-            content: "⛔ You don't have permission to use this command.",
+            content: "You don't have permission to use this command.",
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -57,7 +57,7 @@ module.exports = {
           'Error checking command permissions'
         )
         return interaction.reply({
-          content: 'There was an error checking permissions. Please try again.',
+          content: "Couldn't check permissions. Try again.",
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -69,12 +69,12 @@ module.exports = {
       logger.error(error)
       if (interaction.replied || interaction.deferred) {
         await interaction.followUp({
-          content: 'There was an error while executing this command!',
+          content: 'Something went wrong running this command.',
           flags: MessageFlags.Ephemeral,
         })
       } else {
         await interaction.reply({
-          content: 'There was an error while executing this command!',
+          content: 'Something went wrong running this command.',
           flags: MessageFlags.Ephemeral,
         })
       }

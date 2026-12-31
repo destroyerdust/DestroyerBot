@@ -154,7 +154,7 @@ module.exports = {
           const channel = interaction.options.getChannel('channel')
           if (!channel || channel.type !== ChannelType.GuildText) {
             return interaction.reply({
-              content: '❌ Welcome channel must be a text channel.',
+              content: 'Welcome channel must be a text channel.',
               flags: MessageFlags.Ephemeral,
             })
           }
@@ -162,7 +162,7 @@ module.exports = {
           await setWelcomeChannelAsync(guildId, channel.id)
 
           return interaction.reply({
-            content: `✅ Welcome channel set to ${channel}.`,
+            content: `Welcome channel set to ${channel}.`,
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -171,7 +171,7 @@ module.exports = {
           const channelId = await getWelcomeChannelAsync(guildId)
           const status = channelId ? `<#${channelId}>` : 'Not set'
           return interaction.reply({
-            content: `📨 Welcome channel: ${status}`,
+            content: `Welcome channel: ${status}`,
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -184,7 +184,7 @@ module.exports = {
           const trimmed = content.trim()
           if (!trimmed) {
             return interaction.reply({
-              content: '❌ Welcome message cannot be empty.',
+              content: 'Welcome message cannot be empty.',
               flags: MessageFlags.Ephemeral,
             })
           }
@@ -194,7 +194,7 @@ module.exports = {
           const preview = truncate(renderWelcomeMessage(trimmed, interaction.member))
 
           return interaction.reply({
-            content: `✅ Welcome message updated.\n\n**Preview:**\n${preview}\n\n${PLACEHOLDER_HELP}`,
+            content: `Welcome message updated.\n\nPreview:\n${preview}\n\n${PLACEHOLDER_HELP}`,
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -203,7 +203,7 @@ module.exports = {
           const message = await getWelcomeMessageAsync(guildId)
           const preview = truncate(renderWelcomeMessage(message, interaction.member))
           return interaction.reply({
-            content: `📨 Current welcome message:\n${message || '_Not set_'}\n\n**Preview:**\n${preview}`,
+            content: `Current welcome message:\n${message || '_Not set_'}\n\nPreview:\n${preview}`,
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -216,12 +216,11 @@ module.exports = {
         const channelId = await getWelcomeChannelAsync(guildId)
         const message = await getWelcomeMessageAsync(guildId)
         const statusLines = [
-          `Status: ${enabled ? '✅ Enabled' : '❌ Disabled'}`,
           `Channel: ${channelId ? `<#${channelId}>` : 'Not set'}`,
           `Message: ${message ? truncate(message, 80) : 'Not set'}`,
         ]
         return interaction.reply({
-          content: `${enabled ? '✅' : '❌'} Welcome messages ${enabled ? 'enabled' : 'disabled'}.\n${statusLines.join('\n')}`,
+          content: `Welcome messages ${enabled ? 'enabled' : 'disabled'}.\n${statusLines.join('\n')}`,
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -235,13 +234,13 @@ module.exports = {
         ])
 
         const embed = new EmbedBuilder()
-          .setTitle('Welcome Configuration')
+          .setTitle('Welcome settings')
           .addFields(
-            { name: 'Status', value: enabled ? '✅ Enabled' : '❌ Disabled', inline: true },
+            { name: 'Status', value: enabled ? 'Enabled' : 'Disabled', inline: true },
             { name: 'Channel', value: channelId ? `<#${channelId}>` : 'Not set', inline: true },
             { name: 'Message', value: message ? truncate(message, 900) : 'Not set', inline: false }
           )
-          .setColor('#00b894')
+          .setColor('#5865f2')
           .setFooter({ text: PLACEHOLDER_HELP })
           .setTimestamp()
 
@@ -256,7 +255,7 @@ module.exports = {
         const channelId = await getWelcomeChannelAsync(guildId)
         if (!channelId) {
           return interaction.reply({
-            content: '❌ No welcome channel set. Configure one with `/welcome channel set`.',
+            content: 'No welcome channel set. Configure one with `/welcome channel set`.',
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -265,7 +264,7 @@ module.exports = {
         if (!channel || !channel.isTextBased()) {
           return interaction.reply({
             content:
-              '❌ The configured welcome channel could not be found or is not a text channel. Please set it again.',
+              'The configured welcome channel could not be found or is not a text channel. Set it again.',
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -279,14 +278,14 @@ module.exports = {
         await channel.send(message)
 
         return interaction.reply({
-          content: `✅ Test welcome message sent to ${channel}.\n\n**Sent message:**\n${truncate(message, 300)}`,
+          content: `Test welcome message sent to ${channel}.\n\nMessage:\n${truncate(message, 300)}`,
           flags: MessageFlags.Ephemeral,
         })
       }
 
       // Fallback
       return interaction.reply({
-        content: '❌ Invalid welcome command usage.',
+        content: 'Invalid welcome command usage.',
         flags: MessageFlags.Ephemeral,
       })
     } catch (error) {
@@ -304,7 +303,7 @@ module.exports = {
 
       try {
         await interaction.reply({
-          content: '❌ An error occurred while updating welcome settings.',
+          content: "Couldn't update welcome settings.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

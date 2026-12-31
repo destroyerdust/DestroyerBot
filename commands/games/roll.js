@@ -13,13 +13,13 @@ const logger = require('../../logger')
 
 // Dice type choices for the command
 const DICE_CHOICES = [
-  { name: '🎲 d4 (4-sided)', value: 'd4' },
-  { name: '🎲 d6 (6-sided)', value: 'd6' },
-  { name: '🎲 d8 (8-sided)', value: 'd8' },
-  { name: '🎲 d10 (10-sided)', value: 'd10' },
-  { name: '🎲 d12 (12-sided)', value: 'd12' },
-  { name: '🎲 d20 (20-sided)', value: 'd20' },
-  { name: '🎲 d100 (100-sided)', value: 'd100' },
+  { name: 'd4 (4-sided)', value: 'd4' },
+  { name: 'd6 (6-sided)', value: 'd6' },
+  { name: 'd8 (8-sided)', value: 'd8' },
+  { name: 'd10 (10-sided)', value: 'd10' },
+  { name: 'd12 (12-sided)', value: 'd12' },
+  { name: 'd20 (20-sided)', value: 'd20' },
+  { name: 'd100 (100-sided)', value: 'd100' },
 ]
 
 // Map dice type to number of sides
@@ -49,7 +49,7 @@ function rollDie(sides) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('roll')
-    .setDescription('🎲 Roll dice of various types')
+    .setDescription('Roll dice')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -106,8 +106,8 @@ module.exports = {
 
       // Create embed for the result
       const embed = new EmbedBuilder()
-        .setTitle(`🎲 Dice Roll: ${diceCount}${diceType}`)
-        .setColor(0xff6b35)
+        .setTitle(`Rolled ${diceCount}${diceType}`)
+        .setColor(0x5865f2)
         .setTimestamp()
         .setFooter({ text: `Rolled by ${interaction.user.username}` })
 
@@ -115,14 +115,14 @@ module.exports = {
       if (diceCount > 1) {
         const rollsDisplay = rolls.map((roll, index) => `Die ${index + 1}: **${roll}**`).join('\n')
         embed.addFields(
-          { name: '🎯 Individual Rolls', value: rollsDisplay, inline: false },
-          { name: '📊 Total', value: `**${total}**`, inline: true },
-          { name: '📉 Range', value: `${minPossible} - ${maxPossible}`, inline: true }
+          { name: 'Rolls', value: rollsDisplay, inline: false },
+          { name: 'Total', value: `**${total}**`, inline: true },
+          { name: 'Range', value: `${minPossible} - ${maxPossible}`, inline: true }
         )
       } else {
         // Single die roll - simpler display
-        embed.setDescription(`You rolled: **${total}**`)
-        embed.addFields({ name: '📉 Possible Range', value: `1 - ${maxPossible}`, inline: true })
+        embed.setDescription(`**${total}**`)
+        embed.addFields({ name: 'Range', value: `1 - ${maxPossible}`, inline: true })
       }
 
       await interaction.reply({ embeds: [embed] })
@@ -149,7 +149,7 @@ module.exports = {
       )
 
       const errorContent = {
-        content: '❌ An error occurred while rolling dice. Please try again.',
+        content: "Couldn't roll the dice. Try again.",
         flags: MessageFlags.Ephemeral,
       }
 

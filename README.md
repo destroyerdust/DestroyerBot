@@ -134,7 +134,7 @@ An automated moderation logging system that tracks message activities in Discord
 #### Roles
 
 - `/role-info <role>` - Display detailed information about a server role (ID, color, permissions, member count, etc.)
-- `/role-list` - Display a complete list of all server roles sorted by hierarchy with member counts and color indicators
+- `/role-list` - Display a complete list of all server roles sorted by hierarchy with member counts
 
 ### Management
 

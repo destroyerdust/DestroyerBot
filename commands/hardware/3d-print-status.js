@@ -20,7 +20,7 @@ const logger = require('../../logger')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('3d-print-status')
-    .setDescription('Replies with 3D Print Status!')
+    .setDescription('Show the 3D printer status')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -66,23 +66,23 @@ module.exports = {
       logger.info('Time Estimate: ' + time_est)
 
       statusEmbed = new EmbedBuilder()
-        .setColor(0x0099ff)
-        .setTitle('Mini+ Status')
+        .setColor(0x5865f2)
+        .setTitle('Mini+ status')
         .setDescription('' + project_name)
         .setThumbnail('https://cdn.prusa3d.com/content/images/product/original/2280.jpg')
         .addFields(
           { name: 'Progress', value: '' + progress + '%', inline: true },
-          { name: 'Print Duration', value: '' + print_dur, inline: true },
-          { name: 'Time Left: ', value: '' + secondsToDhms(time_est), inline: true },
-          { name: 'Nozzle Temp', value: '' + temp_nozzle },
-          { name: 'Bed Temp', value: '' + temp_bed },
+          { name: 'Print duration', value: '' + print_dur, inline: true },
+          { name: 'Time left', value: '' + secondsToDhms(time_est), inline: true },
+          { name: 'Nozzle temp', value: '' + temp_nozzle },
+          { name: 'Bed temp', value: '' + temp_bed },
           { name: 'Material', value: '' + material }
         )
     } else {
       statusEmbed = new EmbedBuilder()
-        .setColor(0x0099ff)
-        .setTitle('Mini+ Status')
-        .setDescription('Not Printing')
+        .setColor(0x5865f2)
+        .setTitle('Mini+ status')
+        .setDescription('Not printing')
         .setThumbnail('https://cdn.prusa3d.com/content/images/product/original/2280.jpg')
     }
     await interaction

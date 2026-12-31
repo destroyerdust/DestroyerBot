@@ -21,36 +21,18 @@ const KEY_PERMISSIONS = [
   'BanMembers',
 ]
 
-// Emoji mapping for user badges/flags
-const FLAG_EMOJIS = {
-  Staff: '👨‍💼',
-  Partner: '🤝',
-  Hypesquad: '🎉',
-  BugHunterLevel1: '🐛',
-  BugHunterLevel2: '🐛🐛',
-  HypeSquadOnlineHouse1: '🏠',
-  HypeSquadOnlineHouse2: '🏠',
-  HypeSquadOnlineHouse3: '🏠',
-  PremiumEarlySupporter: '⭐',
-  VerifiedBot: '✅',
-  VerifiedDeveloper: '🔧',
-  CertifiedModerator: '🛡️',
-  BotHTTPInteractions: '🌐',
-  ActiveDeveloper: '💻',
-}
-
 // Default color fallback
-const DEFAULT_COLOR = 0x00ff00
+const DEFAULT_COLOR = 0x5865f2
 
 /**
  * Determines account type (Bot, System, or User)
  * @param {User} user - The Discord user object
- * @returns {object} Object with emoji and type string
+ * @returns {string} Account type
  */
 function getAccountType(user) {
-  if (user.bot) return { emoji: '🤖', type: 'Bot' }
-  if (user.system) return { emoji: '⚙️', type: 'System' }
-  return { emoji: '👤', type: 'User' }
+  if (user.bot) return 'Bot'
+  if (user.system) return 'System'
+  return 'User'
 }
 
 /**
@@ -91,7 +73,7 @@ function formatBadges(user) {
   const flags = user.flags?.toArray() || []
   if (flags.length === 0) return null
 
-  return flags.map((flag) => `${FLAG_EMOJIS[flag] || '🏷️'} ${flag}`).join('\n')
+  return flags.join('\n')
 }
 
 /**
@@ -101,7 +83,7 @@ function formatBadges(user) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('user-info')
-    .setDescription('Display detailed information about a user')
+    .setDescription('Show details about a user')
     .setContexts([InteractionContextType.Guild, InteractionContextType.BotDM])
     .addUserOption((option) =>
       option.setName('user').setDescription('The user to get info about').setRequired(false)
@@ -133,27 +115,26 @@ module.exports = {
     )
 
     const embed = new EmbedBuilder()
-      .setTitle(`👤 User Info: ${user.username}`)
+      .setTitle(`User info: ${user.username}`)
       .setThumbnail(user.displayAvatarURL({ size: 256 }))
-      .setColor(member?.displayColor || user.hexAccentColor || 0x00ff00)
+      .setColor(member?.displayColor || user.hexAccentColor || DEFAULT_COLOR)
 
     // Basic user information
     embed.addFields(
-      { name: '👤 Username', value: user.username, inline: true },
-      { name: '📝 Display Name', value: user.globalName || 'None', inline: true },
-      { name: '🆔 User ID', value: user.id, inline: true }
+      { name: 'Username', value: user.username, inline: true },
+      { name: 'Display name', value: user.globalName || 'None', inline: true },
+      { name: 'User ID', value: user.id, inline: true }
     )
 
     // Account details
-    const { emoji: acctEmoji, type: acctType } = getAccountType(user)
-    const accountType = `${acctEmoji} ${acctType}`
+    const accountType = getAccountType(user)
     const createdAt = formatTimestamp(user.createdTimestamp, 'F')
     const createdRelative = formatTimestamp(user.createdTimestamp, 'R')
 
     embed.addFields(
-      { name: '🏷️ Account Type', value: accountType, inline: true },
-      { name: '📅 Created', value: `${createdAt}\n${createdRelative}`, inline: true },
-      { name: '🎨 Accent Color', value: user.hexAccentColor || 'None', inline: true }
+      { name: 'Account type', value: accountType, inline: true },
+      { name: 'Created', value: `${createdAt}\n${createdRelative}`, inline: true },
+      { name: 'Accent color', value: user.hexAccentColor || 'None', inline: true }
     )
 
     // Guild member information (if available)
@@ -163,14 +144,14 @@ module.exports = {
       const roleText = formatRoles(member, interaction.guild)
 
       embed.addFields(
-        { name: '📥 Joined Server', value: `${joinedAt}\n${joinedRelative}`, inline: true },
-        { name: '🎭 Display Name', value: member.displayName, inline: true },
-        { name: '🏆 Top Role', value: member.roles.highest.toString(), inline: true }
+        { name: 'Joined server', value: `${joinedAt}\n${joinedRelative}`, inline: true },
+        { name: 'Name in this server', value: member.displayName, inline: true },
+        { name: 'Top role', value: member.roles.highest.toString(), inline: true }
       )
 
       if (roleText !== 'None') {
         embed.addFields({
-          name: `👥 Roles (${member.roles.cache.size - 1})`,
+          name: `Roles (${member.roles.cache.size - 1})`,
           value: roleText,
           inline: false,
         })
@@ -180,7 +161,7 @@ module.exports = {
       const memberPerms = KEY_PERMISSIONS.filter((perm) => member.permissions.has(perm))
       if (memberPerms.length > 0) {
         embed.addFields({
-          name: '🔑 Key Permissions',
+          name: 'Key permissions',
           value: memberPerms.join(', '),
           inline: false,
         })
@@ -192,7 +173,7 @@ module.exports = {
     const flagsCount = user.flags?.toArray().length || 0
     if (badgeText) {
       embed.addFields({
-        name: '🏷️ Badges',
+        name: 'Badges',
         value: badgeText,
         inline: false,
       })

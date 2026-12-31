@@ -75,15 +75,15 @@ async function getStatusText(guildId, eventKeys) {
     const event = getEventConfig(key)
     if (!event) continue
     const enabled = await event.getStatus(guildId)
-    statuses.push(`${enabled ? '✅' : '❌'} ${event.label} \`${event.key}\``)
+    statuses.push(`${event.label} \`${event.key}\`: ${enabled ? 'on' : 'off'}`)
   }
   return statuses.join('\n')
 }
 
 function buildTestEmbed(interaction) {
   return new EmbedBuilder()
-    .setTitle('Logging Test')
-    .setDescription('This is a test log to confirm configuration.')
+    .setTitle('Logging test')
+    .setDescription('Log messages will be posted in this channel.')
     .addFields(
       { name: 'Triggered by', value: interaction.user.tag, inline: true },
       { name: 'User ID', value: interaction.user.id, inline: true }
@@ -96,14 +96,14 @@ async function handleChannelSet(interaction, guildId) {
   const channel = interaction.options.getChannel('channel')
   if (!channel || !channel.isTextBased()) {
     return interaction.reply({
-      content: '❌ Log channel must be a text channel.',
+      content: 'Log channel must be a text channel.',
       flags: MessageFlags.Ephemeral,
     })
   }
 
   await setLogChannelAsync(guildId, channel.id)
   return interaction.reply({
-    content: `✅ Log channel set to ${channel}.`,
+    content: `Log channel set to ${channel}.`,
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -112,7 +112,7 @@ async function handleChannelStatus(interaction, guildId) {
   const channelId = await getLogChannelAsync(guildId)
   const status = channelId ? `<#${channelId}>` : 'Not set'
   return interaction.reply({
-    content: `📜 Current log channel: ${status}`,
+    content: `Current log channel: ${status}`,
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -122,7 +122,7 @@ async function handleEventsToggle(interaction, guildId, subcommand, config) {
   await config.setStatus(guildId, enable)
   const status = await getStatusText(guildId, [config.key])
   return interaction.reply({
-    content: `📝 ${config.label} logging ${enable ? 'enabled' : 'disabled'}.\n${status}`,
+    content: `${config.label} logging ${enable ? 'enabled' : 'disabled'}.\n${status}`,
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -131,7 +131,7 @@ async function handleEventsStatus(interaction, guildId, config) {
   const keys = config ? [config.key] : LOG_EVENTS.map((event) => event.key)
   const status = await getStatusText(guildId, keys)
   return interaction.reply({
-    content: `📊 Logging status:\n${status}`,
+    content: `Logging status:\n${status}`,
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -140,7 +140,7 @@ async function handleTest(interaction, guildId) {
   const channelId = await getLogChannelAsync(guildId)
   if (!channelId) {
     return interaction.reply({
-      content: '❌ No log channel set. Configure one with `/log channel set`.',
+      content: 'No log channel set. Configure one with `/log channel set`.',
       flags: MessageFlags.Ephemeral,
     })
   }
@@ -153,20 +153,20 @@ async function handleTest(interaction, guildId) {
       if (!fetched || !fetched.isTextBased()) {
         return interaction.reply({
           content:
-            '❌ The configured log channel could not be found or is not a text channel. Please set it again.',
+            'The configured log channel could not be found or is not a text channel. Set it again.',
           flags: MessageFlags.Ephemeral,
         })
       }
       await fetched.send({ embeds: [embed] })
       return interaction.reply({
-        content: `✅ Test log sent to ${fetched}.`,
+        content: `Test log sent to ${fetched}.`,
         flags: MessageFlags.Ephemeral,
       })
     } catch (fetchError) {
       logger.error({ error: fetchError.message, guildId, channelId }, 'Failed to fetch log channel')
       return interaction.reply({
         content:
-          '❌ The configured log channel could not be found or is not a text channel. Please set it again.',
+          'The configured log channel could not be found or is not a text channel. Set it again.',
         flags: MessageFlags.Ephemeral,
       })
     }
@@ -175,7 +175,7 @@ async function handleTest(interaction, guildId) {
   if (!channel.isTextBased()) {
     return interaction.reply({
       content:
-        '❌ The configured log channel could not be found or is not a text channel. Please set it again.',
+        'The configured log channel could not be found or is not a text channel. Set it again.',
       flags: MessageFlags.Ephemeral,
     })
   }
@@ -183,7 +183,7 @@ async function handleTest(interaction, guildId) {
   await channel.send({ embeds: [embed] })
 
   return interaction.reply({
-    content: `✅ Test log sent to ${channel}.`,
+    content: `Test log sent to ${channel}.`,
     flags: MessageFlags.Ephemeral,
   })
 }
@@ -319,7 +319,7 @@ module.exports = {
 
         if (eventKey && !config) {
           return interaction.reply({
-            content: '❌ Unknown event. Please pick from the autocomplete list.',
+            content: 'Unknown event. Pick from the autocomplete list.',
             flags: MessageFlags.Ephemeral,
           })
         }
@@ -337,7 +337,7 @@ module.exports = {
 
       // Fallback for unhandled paths
       return interaction.reply({
-        content: '❌ Invalid logging command usage.',
+        content: 'Invalid logging command usage.',
         flags: MessageFlags.Ephemeral,
       })
     } catch (error) {
@@ -355,7 +355,7 @@ module.exports = {
 
       try {
         await interaction.reply({
-          content: '❌ An error occurred while updating logging settings.',
+          content: "Couldn't update logging settings.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

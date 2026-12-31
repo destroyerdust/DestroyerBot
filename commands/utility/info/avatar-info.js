@@ -18,7 +18,7 @@ const logger = require('../../../logger')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('avatar-info')
-    .setDescription("Get information about a user's avatar")
+    .setDescription("Show a user's avatar")
     .setContexts(InteractionContextType.Guild | InteractionContextType.BotDM)
     .addUserOption((option) =>
       option.setName('user').setDescription('The user to get avatar info for').setRequired(false)
@@ -60,16 +60,16 @@ module.exports = {
       const isAnimated = user.avatar?.startsWith('a_') || false
 
       const embed = new EmbedBuilder()
-        .setTitle(`👤 ${user.username}'s Avatar`)
+        .setTitle(`${user.username}'s avatar`)
         .setImage(avatarURL)
         .setThumbnail(avatarThumbnail)
         .setColor(user.hexAccentColor || 0x5865f2)
 
       // Basic user information
       embed.addFields(
-        { name: '👤 Username', value: user.username, inline: true },
-        { name: '🆔 User ID', value: `\`${user.id}\``, inline: true },
-        { name: '🎨 Animated', value: isAnimated ? 'Yes (GIF)' : 'No (PNG)', inline: true }
+        { name: 'Username', value: user.username, inline: true },
+        { name: 'User ID', value: `\`${user.id}\``, inline: true },
+        { name: 'Animated', value: isAnimated ? 'Yes (GIF)' : 'No (PNG)', inline: true }
       )
 
       // Avatar links
@@ -78,13 +78,13 @@ module.exports = {
       )
 
       embed.addFields({
-        name: '🔗 Direct Links',
+        name: 'Direct links',
         value: avatarLinks,
         inline: false,
       })
 
       embed.setFooter({
-        text: `Requested by ${interaction.user.username} • Avatar Info`,
+        text: `Requested by ${interaction.user.username}`,
         iconURL: interaction.user.displayAvatarURL({ size: 64 }),
       })
 
@@ -116,7 +116,7 @@ module.exports = {
 
       try {
         await interaction.reply({
-          content: '❌ An error occurred while retrieving avatar information.',
+          content: "Couldn't load avatar information.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

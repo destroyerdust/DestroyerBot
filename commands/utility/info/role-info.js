@@ -107,7 +107,7 @@ module.exports = {
    */
   data: new SlashCommandBuilder()
     .setName('role-info')
-    .setDescription('Display detailed information about a server role')
+    .setDescription('Show details about a role')
     .setContexts([InteractionContextType.Guild])
     .addRoleOption((option) =>
       option.setName('role').setDescription('The role to get information about').setRequired(true)
@@ -144,7 +144,7 @@ module.exports = {
       // Validate guild context
       if (!guild) {
         return interaction.reply({
-          content: '❌ This command can only be used in a server.',
+          content: 'This command can only be used in a server.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -152,7 +152,7 @@ module.exports = {
       // Validate role exists and is accessible
       if (!requestedRole) {
         return interaction.reply({
-          content: '❌ Role not found. Please select a valid role from the list.',
+          content: 'Role not found. Select a valid role from the list.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -161,7 +161,7 @@ module.exports = {
       const role = guild.roles.cache.get(requestedRole.id)
       if (!role) {
         return interaction.reply({
-          content: '❌ Role not found in this server.',
+          content: 'Role not found in this server.',
           flags: MessageFlags.Ephemeral,
         })
       }
@@ -176,7 +176,7 @@ module.exports = {
 
       // Build role info embed
       const embed = new EmbedBuilder()
-        .setTitle(`👤 Role Information: ${role.name}`)
+        .setTitle(`Role info: ${role.name}`)
         .setColor(role.color || 0x5865f2)
         .setFooter({
           text: `Requested by ${interaction.user.username}`,
@@ -192,29 +192,29 @@ module.exports = {
       const createdRelative = `<t:${Math.floor(role.createdTimestamp / 1000)}:R>`
 
       embed.addFields(
-        { name: '🆔 Role ID', value: `\`${role.id}\``, inline: true },
-        { name: '🎨 Color', value: getRoleColorHex(role), inline: true },
-        { name: '📊 Position', value: role.position.toString(), inline: true }
+        { name: 'Role ID', value: `\`${role.id}\``, inline: true },
+        { name: 'Color', value: getRoleColorHex(role), inline: true },
+        { name: 'Position', value: role.position.toString(), inline: true }
       )
 
       embed.addFields(
-        { name: '👥 Members', value: memberCount.toLocaleString(), inline: true },
-        { name: '📅 Created', value: `${createdAt}\n${createdRelative}`, inline: true },
-        { name: '🔒 Permissions', value: permissionCount.toString(), inline: true }
+        { name: 'Members', value: memberCount.toLocaleString(), inline: true },
+        { name: 'Created', value: `${createdAt}\n${createdRelative}`, inline: true },
+        { name: 'Permissions', value: permissionCount.toString(), inline: true }
       )
 
       // Role properties
       const properties = []
-      if (role.hoisted) properties.push('📌 Hoisted (shows separately)')
-      if (role.mentionable) properties.push('🔔 Mentionable')
-      if (role.managed) properties.push('🤖 Managed (Bot/Integration)')
-      if (role.tags?.botId) properties.push('🤖 Bot Role')
-      if (role.tags?.integrationId) properties.push('🔗 Integration Role')
-      if (role.tags?.premiumSubscriberRole) properties.push('🚀 Server Booster Role')
+      if (role.hoisted) properties.push('Hoisted (shows separately)')
+      if (role.mentionable) properties.push('Mentionable')
+      if (role.managed) properties.push('Managed (bot or integration)')
+      if (role.tags?.botId) properties.push('Bot role')
+      if (role.tags?.integrationId) properties.push('Integration role')
+      if (role.tags?.premiumSubscriberRole) properties.push('Server booster role')
 
       if (properties.length > 0) {
         embed.addFields({
-          name: '⚙️ Properties',
+          name: 'Properties',
           value: properties.join('\n'),
           inline: false,
         })
@@ -242,7 +242,7 @@ module.exports = {
         for (const permField of permissionFields) {
           if ((currentField + '\n\n' + permField).length > maxFieldLength && currentField) {
             embed.addFields({
-              name: fieldCount === 0 ? '🔐 Key Permissions' : '🔐 Permissions (continued)',
+              name: fieldCount === 0 ? 'Key permissions' : 'Permissions (continued)',
               value: currentField,
               inline: false,
             })
@@ -255,14 +255,14 @@ module.exports = {
 
         if (currentField) {
           embed.addFields({
-            name: fieldCount === 0 ? '🔐 Key Permissions' : '🔐 Permissions (continued)',
+            name: fieldCount === 0 ? 'Key permissions' : 'Permissions (continued)',
             value: currentField,
             inline: false,
           })
         }
       } else {
         embed.addFields({
-          name: '🔐 Permissions',
+          name: 'Permissions',
           value: 'No special permissions',
           inline: false,
         })
@@ -300,22 +300,9 @@ module.exports = {
         'Role info command failed'
       )
 
-      // Provide user-friendly error response
-      const errorEmbed = new EmbedBuilder()
-        .setTitle('❌ Role Info Unavailable')
-        .setColor(0xff0000)
-        .setDescription('Unable to load role information at this time.')
-        .addFields({
-          name: '🔍 Try Again',
-          value: 'Please try the role-info command again in a few moments.',
-          inline: false,
-        })
-        .setTimestamp()
-        .setFooter({ text: 'Role Info System' })
-
       try {
         await interaction.reply({
-          embeds: [errorEmbed],
+          content: "Couldn't load role information. Try again in a moment.",
           flags: MessageFlags.Ephemeral,
         })
       } catch (replyError) {

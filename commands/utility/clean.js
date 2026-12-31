@@ -43,7 +43,7 @@ module.exports = {
         .has(PermissionFlagsBits.ManageMessages)
     ) {
       return interaction.reply({
-        content: '❌ I need `Manage Messages` permission to delete messages in this channel.',
+        content: 'I need `Manage Messages` permission to delete messages in this channel.',
         flags: MessageFlags.Ephemeral,
       })
     }
@@ -66,7 +66,7 @@ module.exports = {
         'User blocked from using command due to role restrictions'
       )
       return interaction.reply({
-        content: "⛔ You don't have permission to use this command.",
+        content: "You don't have permission to use this command.",
         flags: MessageFlags.Ephemeral,
       })
     }
@@ -100,7 +100,7 @@ module.exports = {
       const messagesToDelete = botMessages.first(count)
 
       if (messagesToDelete.length === 0) {
-        return interaction.editReply('❌ No bot messages found in recent history to delete.')
+        return interaction.editReply('No bot messages found in recent history to delete.')
       }
 
       // Bulk delete if possible (Discord allows bulk delete for messages less than 2 weeks old)
@@ -170,10 +170,10 @@ module.exports = {
 
       // Send confirmation
       if (deletedCount === 0) {
-        return interaction.editReply('❌ Failed to delete any messages.')
+        return interaction.editReply("Couldn't delete any messages.")
       }
 
-      const responseMessage = `✅ Deleted ${deletedCount} bot message${deletedCount === 1 ? '' : 's'} in this channel.`
+      const responseMessage = `Deleted ${deletedCount} bot message${deletedCount === 1 ? '' : 's'} in this channel.`
 
       logger.info(
         {
@@ -201,7 +201,7 @@ module.exports = {
       )
 
       await interaction.editReply({
-        content: '❌ An error occurred while attempting to clean messages.',
+        content: "Couldn't delete messages.",
       })
     }
   },
