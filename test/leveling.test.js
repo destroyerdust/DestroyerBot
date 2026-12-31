@@ -856,7 +856,7 @@ test('a member who leaves while autorole is still working stays hidden', { skip 
   await turnOn()
   await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
   await giveXp(300, USER, { inGuild: false })
-  const autorole = holdCalls(t, client.rest, 'patch')
+  const autorole = holdCalls(t, client.rest, 'put')
   const joined = join()
   await autorole.started
   await leave()
@@ -1009,17 +1009,46 @@ test(
   }
 )
 
+test('autorole keeps a reward role that is given at the same moment', { skip }, async () => {
+  await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
+  await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
+  const { patch, put } = client.rest
+  let started
+  let finish
+  const hasStarted = new Promise((resolve) => (started = resolve))
+  const mayFinish = new Promise((resolve) => (finish = resolve))
+  const holdFor = (isAutorole, send) => async (route, options) => {
+    if (isAutorole(route)) {
+      started()
+      await mayFinish
+    }
+    return send(route, options)
+  }
+  client.rest.patch = holdFor((route) => route.endsWith(`/members/${USER}`), patch)
+  client.rest.put = holdFor((route) => route.endsWith('/roles/2'), put)
+
+  const job = { type: 'autorole', guildId: GUILD, runAt: new Date(), data: { userId: USER } }
+  await scheduleJob(job)
+  const autorole = runDueJobs(client)
+  await hasStarted
+  await command('/xp add', { user: USER, amount: 100 })
+  finish()
+  await autorole
+  assert.deepEqual(rolesOf(), ['1', '2'])
+})
+
 test('a failure in autorole or leveling does not stop the other', { skip }, async () => {
   await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
   await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2', '3'] })
   await giveXp(300)
-  const { patch } = client.rest
-  client.rest.patch = async () => {
-    throw new Error('Discord said no')
+  const { put } = client.rest
+  client.rest.put = async (route) => {
+    if (route.endsWith('/2')) throw new Error('Discord said no')
+    return put(route)
   }
   await join()
-  assert.deepEqual([rolesOf(), errors.length], [['1'], 1])
-  client.rest.patch = patch
+  assert.deepEqual([rolesOf(), errors.length], [['1', '3'], 1])
+  client.rest.put = put
 
   const { findOneAndUpdate, updateOne } = MemberLevel
   MemberLevel.findOneAndUpdate = MemberLevel.updateOne = async () => {
@@ -1131,7 +1160,7 @@ test(
       await acceptRules()
     })
     assert.deepEqual(rolesOf(), [])
-    const autorole = holdCalls(t, client.rest, 'patch')
+    const autorole = holdCalls(t, client.rest, 'put')
     mongoose.connection.emit('connected')
     await autorole.started
     await waitForOverlap()

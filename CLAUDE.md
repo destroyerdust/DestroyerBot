@@ -345,6 +345,7 @@ Optional (feature-specific):
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
 - `utils/catchUp.js` runs autorole, leveling and then role menus at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
+- Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
 - The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those
 
