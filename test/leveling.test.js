@@ -2,7 +2,6 @@ const { after, before, beforeEach, test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
-// Atomic updates can only be proven against a real MongoDB. CI provides one.
 const uri = process.env.TEST_MONGO_URI
 const skip = uri ? false : 'set TEST_MONGO_URI to a throwaway MongoDB to run this'
 
@@ -22,7 +21,6 @@ process.env.MONGO_CONNECTION_STRING = uri
 // Test files run at the same time, so each one needs its own database
 process.env.MONGO_DATABASE_NAME = 'destroyerbot_leveling_test'
 
-// guildSettings.js keeps its backup in data/. Use a copy in memory, not the real file.
 let backup = '{}'
 const { existsSync, readFileSync, renameSync, writeFileSync } = fs
 const isBackup = (path) => String(path).endsWith('guildSettings.json')
@@ -102,14 +100,13 @@ after(async () => {
   await mongoose.disconnect()
 })
 
-// The settings cache outlives a test, so every test uses a new server
 let GUILD = '1000'
 let client
 let guild
 let running
 let posts
 let discordRoles
-let gateway
+let memberUpdatesArrive
 let inDiscord
 let replies
 let chunkRequests
@@ -159,11 +156,10 @@ const guildData = (id) => ({
   ],
 })
 
-// Discord's side: which roles everyone has, and what was posted
 function answerRequests() {
   const change = (userId, roles) => {
     discordRoles.set(userId, roles)
-    if (gateway) guild.members.cache.get(userId)?._patch({ roles })
+    if (memberUpdatesArrive) guild.members.cache.get(userId)?._patch({ roles })
     return { roles }
   }
   const has = (userId) =>
@@ -187,7 +183,6 @@ function answerRequests() {
       body.roles.filter((id) => id !== GUILD)
     )
   }
-  // Discord answers a request for members with the ones that are in the server
   const send = ({ d }) => {
     chunkRequests.push(d.user_ids.length)
     setImmediate(() =>
@@ -232,7 +227,7 @@ beforeEach(async () => {
   running = []
   posts = []
   discordRoles = new Map()
-  gateway = true
+  memberUpdatesArrive = true
   replies = []
   inDiscord = new Set([BOT, OWNER, ADMIN, USER])
   chunkRequests = []
@@ -270,7 +265,6 @@ async function say(message) {
   await settled()
 }
 const turnOn = (changes) => updateLevelingAsync(GUILD, { enabled: true, ...changes })
-// Every message earns this much
 const earn = (xp, changes) => turnOn({ xpMin: xp, xpMax: xp, cooldownSeconds: 0, ...changes })
 const stored = (userId = USER) => MemberLevel.findOne({ guildId: GUILD, userId })
 const xpOf = async (userId) => (await stored(userId))?.xp ?? null
@@ -305,7 +299,6 @@ const interactionData = (userId) => ({
   entitlements: [],
   authorizing_integration_owners: {},
 })
-// Sends what Discord sends for a slash command, for example '/xp add' with { user: USER, amount: 5 }
 function startCommand(path, values = {}, userId = ADMIN) {
   const [name, subcommand] = path.slice(1).split(' ')
   const definition = client.commands.get(name).data.toJSON()
@@ -361,7 +354,6 @@ async function whileMongoIsDown(run) {
   }
 }
 
-// What the web panel does: it writes to MongoDB only
 const changeInPanel = (changes) =>
   GuildSettings.collection.updateOne(
     { guildId: GUILD },
@@ -549,6 +541,29 @@ test('a change in the web panel counts for messages after 30 seconds', { skip },
   assert.equal(await xpOf(), 20)
 })
 
+test('a slow settings read does not undo a newer change', { skip }, async (t) => {
+  await changeInPanel({ enabled: false })
+  const { findOne } = GuildSettings
+  const reads = []
+  let finishReads
+  const readsMayFinish = new Promise((resolve) => (finishReads = resolve))
+  t.mock.method(GuildSettings, 'findOne', async (...args) => {
+    const read = findOne.apply(GuildSettings, args).exec()
+    reads.push(read)
+    await readsMayFinish
+    return read
+  })
+  receive()
+  await Promise.all(reads)
+  await earn(10)
+  finishReads()
+  await settled()
+  assert.equal(await xpOf(), null)
+  t.mock.restoreAll()
+  await say()
+  assert.equal(await xpOf(), 10)
+})
+
 test('the level-up message pings only the member and is filled in once', { skip }, async () => {
   guild.members._add(memberData('302', [], { username: '{guild} $& {level}' }))
   await earn(100, { message: '@everyone {username} {user} {guild} {level} {level} {other}' })
@@ -599,7 +614,6 @@ test('a level-up message that can not be posted is skipped with a warning', { sk
   }
   await earn(100)
   await levelUp('999', USER)
-  // A channel the bot knows from another server
   const other = client.guilds._add({ ...guildData('50'), threads: [], channels: [] })
   client.channels._add({ id: '700', type: 0, name: 'other', permission_overwrites: [] }, other)
   await levelUp('700', '303')
@@ -771,8 +785,7 @@ test(
   'autorole and leveling both give their roles on join and after the rules',
   { skip },
   async () => {
-    // Discord's member updates arrive late, so the bot still sees the old roles
-    gateway = false
+    memberUpdatesArrive = false
     await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
     await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2', '3'] })
     await giveXp(300)
@@ -841,7 +854,6 @@ test('a failed startup check leaves the server unchanged', { skip }, async () =>
   assert.equal(await MemberLevel.countDocuments({ inGuild: true }), 150)
   assert.equal(warnings.length, 1)
 
-  // An unavailable server is not asked
   guild.available = false
   chunkRequests = []
   await catchUp(client)
@@ -849,7 +861,6 @@ test('a failed startup check leaves the server unchanged', { skip }, async () =>
 })
 
 test('starting the bot runs the check', { skip }, async (t) => {
-  // The scheduler and the performance check never stop
   t.mock.method(global, 'setInterval', noop)
   process.env.NODE_ENV = 'production'
   await giveXp(100, '40001')
@@ -912,7 +923,6 @@ test('a cleanup does nothing while the bot is in the server', { skip }, async ()
 
 test('the cleanup is planned even if the autorole step fails', { skip }, async (t) => {
   await giveXp(300)
-  // Left over from an earlier time the bot left
   await scheduleJob({ type: 'leveling-cleanup', guildId: GUILD, runAt: new Date() })
   const fail = async () => {
     throw new Error('MongoDB said no')
@@ -978,7 +988,6 @@ test('/rank says when a member has no XP', { skip }, async () => {
 
 test('/leaderboard and /rank agree, also about ties and hidden members', { skip }, async () => {
   await turnOn()
-  // The IDs differ in length, and the ties are not stored in ID order
   const xp = { 399: 500, 305: 500, 1301: 500, 307: 900, 308: 10, 309: 0, 310: 700, 311: 499 }
   for (const [userId, amount] of Object.entries(xp).reverse()) {
     guild.members._add(memberData(userId))
@@ -1041,7 +1050,6 @@ test('/rank and /leaderboard say when MongoDB is down', async () => {
   })
 })
 
-// Name, type and limits of every option, in a short form
 const optionsOf = (path) => {
   const [name, subcommand] = path.split(' ')
   const json = client.commands.get(name).data.toJSON()
@@ -1153,7 +1161,7 @@ test('/leveling xp changes only what is given', { skip }, async () => {
 })
 
 test('/leveling xp checks against a change just made in the web panel', { skip }, async () => {
-  await say() // Fills the cache
+  await say()
   await changeInPanel({ xpMin: 30, xpMax: 50 })
   await assertPrivate("Minimum XP can't be higher than maximum XP.", '/leveling xp', { max: 25 })
 })
@@ -1499,7 +1507,6 @@ test('/xp reset for the whole server deletes all XP and reward roles', { skip },
   await giveXp(100, ADMIN)
   await giveXp(99, OWNER)
   await giveXp(500, '399', { inGuild: false })
-  // Members the bot has not seen since it started
   const unseen = Array.from({ length: 120 }, (_, i) => String(40_000 + i))
   for (const id of unseen) {
     inDiscord.add(id)

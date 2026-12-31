@@ -1,7 +1,3 @@
-/**
- * @fileoverview XP for messages, levels, and the messages and roles that come with them.
- */
-
 const { MessageFlags, PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
@@ -13,6 +9,7 @@ const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./sch
 const JOB_TYPE = 'leveling-cleanup'
 const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_XP = 1_000_000_000
+const END_OF_TIME = new Date(8.64e15)
 const MAX_MESSAGE_LENGTH = 2000
 const MEMBERS_PER_REQUEST = 100 // Discord's limit
 const MEMBERS_PER_PAGE = 10
@@ -35,12 +32,6 @@ function getLevelProgress(xp) {
   return { level, into, needed }
 }
 
-/**
- * Change a member's XP in one atomic update
- * @param {{guildId: string, userId: string}} ids
- * @param {Object} fields - MongoDB expressions for the new values
- * @returns {Promise<Object|null>} The document from before the change
- */
 function changeMember(ids, fields) {
   return MemberLevel.findOneAndUpdate(ids, [{ $set: { ...fields, inGuild: true } }], {
     upsert: true,
@@ -50,17 +41,14 @@ function changeMember(ids, fields) {
 }
 
 /**
- * Add XP for a message, unless the member is still in the cooldown.
  * The cooldown is not part of the filter, because the upsert would then try to insert a second
  * document and fail on the unique index.
- * @returns {Promise<{before: number, after: number}>} The XP before and after
  */
 async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
   const amount = xpMin + Math.floor(Math.random() * (xpMax - xpMin + 1))
   const now = Date.now()
-  // Without a cooldown, a message that is saved out of order must still count
-  const latest = new Date(cooldownSeconds ? now - cooldownSeconds * 1000 : 8.64e15)
-  const isDue = { $lte: ['$lastXpAt', latest] }
+  const dueIfLastBy = cooldownSeconds ? new Date(now - cooldownSeconds * 1000) : END_OF_TIME
+  const isDue = { $lte: ['$lastXpAt', dueIfLastBy] }
   const xp = { $ifNull: ['$xp', 0] }
 
   const stored = await changeMember(ids, {
@@ -68,7 +56,7 @@ async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
     lastXpAt: { $cond: [isDue, new Date(now), '$lastXpAt'] },
   })
   const before = stored?.xp ?? 0
-  const counted = (stored?.lastXpAt ?? 0) <= latest
+  const counted = (stored?.lastXpAt ?? 0) <= dueIfLastBy
   return { before, after: counted ? Math.min(before + amount, MAX_XP) : before }
 }
 
@@ -168,9 +156,11 @@ function getChannelProblem(guild, channel) {
   return canPost ? null : "doesn't let me post"
 }
 
-/**
- * Post the level-up message where the settings say
- */
+const fillPlaceholdersOnce = (template, values) =>
+  template.replace(/\{(\w+)\}/g, (placeholder, key) =>
+    Object.hasOwn(values, key) ? values[key] : placeholder
+  )
+
 async function announceLevel(message, level, settings) {
   if (settings.announceMode === 'off') return
   const { author, guild } = message
@@ -185,12 +175,8 @@ async function announceLevel(message, level, settings) {
     return
   }
 
-  // All at once, so a placeholder in a name is not filled in
   const values = { user: `${author}`, username: author.username, guild: guild.name, level }
-  const content = settings.message.replace(
-    /\{(user|username|guild|level)\}/g,
-    (placeholder, key) => values[key]
-  )
+  const content = fillPlaceholdersOnce(settings.message, values)
   try {
     await channel.send({
       content: content.slice(0, MAX_MESSAGE_LENGTH),
@@ -200,6 +186,9 @@ async function announceLevel(message, level, settings) {
     logger.warn({ ...context, error: error.message }, 'Level-up message failed')
   }
 }
+
+const isChannelOrParentExcluded = ({ id, parentId }, { excludedChannelIds }) =>
+  excludedChannelIds.includes(id) || excludedChannelIds.includes(parentId)
 
 /**
  * Give XP for a message, and announce and reward a new level
@@ -212,9 +201,7 @@ async function handleMessage(message) {
 
   const settings = await getCachedLevelingAsync(guild.id)
   if (!settings.enabled) return
-  // Threads follow their parent channel
-  const channelIds = [channel.id, channel.parentId]
-  if (channelIds.some((id) => settings.excludedChannelIds.includes(id))) return
+  if (isChannelOrParentExcluded(channel, settings)) return
   if (settings.excludedRoleIds.some((id) => member.roles.cache.has(id))) return
 
   const { before, after } = await awardXp({ guildId: guild.id, userId: author.id }, settings)
@@ -265,13 +252,6 @@ async function handleLeave(member) {
   )
 }
 
-/**
- * Ask Discord for members. The ones who are not in the server are missing from the result
- * @param {import('discord.js').Guild} guild
- * @param {string[]} userIds
- * @returns {Promise<Map<string, import('discord.js').GuildMember>>}
- * @throws If Discord doesn't answer
- */
 async function fetchMembers(guild, userIds) {
   const members = new Map()
   for (let i = 0; i < userIds.length; i += MEMBERS_PER_REQUEST) {
@@ -281,10 +261,6 @@ async function fetchMembers(guild, userIds) {
   return members
 }
 
-/**
- * Catch up on members of a server who left or returned while the bot was away
- * @param {import('discord.js').Guild} guild
- */
 async function checkMembers(guild) {
   const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild').lean()
   const members = await fetchMembers(
@@ -307,7 +283,6 @@ async function checkMembers(guild) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
-  // One from an earlier time would run too soon
   await cancelJobs({ type: JOB_TYPE, guildId })
   await scheduleJob({
     type: JOB_TYPE,
@@ -371,15 +346,16 @@ async function removeOldRewardRoles(guild, stored, settings) {
     .filter(({ xp }) => getLevelProgress(xp).level >= lowest)
     .map(({ userId }) => userId)
   for (const [userId, member] of await fetchMembers(guild, userIds)) {
-    // This can take a while in a large server, so they may have earned a role again
-    const current = await MemberLevel.findOne({ guildId: guild.id, userId })
-    await updateRewardRoles(member, getLevelProgress(current?.xp ?? 0).level, settings, true)
+    const earnedSinceReset = (await MemberLevel.findOne({ guildId: guild.id, userId }))?.xp ?? 0
+    await updateRewardRoles(member, getLevelProgress(earnedSinceReset).level, settings, true)
   }
 }
 
-// Who is on the leaderboard, in which order. /rank must follow the same rules
 const ranked = (guildId) => ({ guildId, inGuild: true, xp: { $gt: 0 } })
 const RANK_ORDER = { xp: -1, userId: 1 }
+const aheadInRankOrder = ({ xp, userId }) => ({
+  $or: [{ xp: { $gt: xp } }, { xp, userId: { $lt: userId } }],
+})
 
 /**
  * Get a member's XP and position
@@ -390,12 +366,11 @@ const RANK_ORDER = { xp: -1, userId: 1 }
 async function getRank(guildId, userId) {
   const stored = await MemberLevel.findOne({ ...ranked(guildId), userId })
   if (!stored) return null
-  const { xp } = stored
   const ahead = await MemberLevel.countDocuments({
     ...ranked(guildId),
-    $or: [{ xp: { $gt: xp } }, { xp, userId: { $lt: userId } }],
+    ...aheadInRankOrder(stored),
   })
-  return { xp, position: ahead + 1 }
+  return { xp: stored.xp, position: ahead + 1 }
 }
 
 /**

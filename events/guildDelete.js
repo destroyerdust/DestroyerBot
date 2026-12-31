@@ -18,7 +18,6 @@ module.exports = {
       )
     }
 
-    // After autorole, which cancels every job of the server
     try {
       await leveling.handleGuildRemoved(guild.id)
     } catch (error) {

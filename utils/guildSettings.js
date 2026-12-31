@@ -2133,13 +2133,7 @@ async function updateAutoroleAsync(guildId, changes) {
   }
 }
 
-/**
- * Fill in the defaults of stored leveling settings, and update a JSON backup that differs
- * @param {string} guildId - Guild ID
- * @param {Object|null} stored - The guild's settings document
- * @returns {Object} Leveling settings with defaults filled in
- */
-function readLeveling(guildId, stored) {
+function readLevelingAndSyncBackup(guildId, stored) {
   const leveling = { ...LEVELING_DEFAULTS, ...stored?.leveling?.toObject() }
   const settings = loadSettings()
   const backup = { ...LEVELING_DEFAULTS, ...settings[guildId]?.leveling }
@@ -2158,7 +2152,16 @@ function readLeveling(guildId, stored) {
  */
 async function getLevelingAsync(guildId) {
   if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
-  return readLeveling(guildId, await GuildSettings.findOne({ guildId }))
+  return readLevelingAndSyncBackup(guildId, await GuildSettings.findOne({ guildId }))
+}
+
+function cacheLeveling(guildId, leveling) {
+  const entry = { leveling, expiresAt: Date.now() + LEVELING_CACHE_MS }
+  levelingCache.set(guildId, entry)
+  leveling.catch(() => {
+    if (levelingCache.get(guildId) === entry) levelingCache.delete(guildId)
+  })
+  return leveling
 }
 
 /**
@@ -2171,16 +2174,7 @@ function getCachedLevelingAsync(guildId) {
   const cached = levelingCache.get(guildId)
   if (cached?.expiresAt > Date.now()) return cached.leveling
 
-  // Stored before it is read, so a slow read can't replace the result of a newer update
-  const entry = {
-    leveling: getLevelingAsync(guildId),
-    expiresAt: Date.now() + LEVELING_CACHE_MS,
-  }
-  levelingCache.set(guildId, entry)
-  entry.leveling.catch(() => {
-    if (levelingCache.get(guildId) === entry) levelingCache.delete(guildId)
-  })
-  return entry.leveling
+  return cacheLeveling(guildId, getLevelingAsync(guildId))
 }
 
 /**
@@ -2197,10 +2191,7 @@ async function updateLevelingAsync(guildId, changes) {
     { $set: Object.fromEntries(update) },
     { upsert: true, runValidators: true, returnDocument: 'after' }
   )
-  levelingCache.set(guildId, {
-    leveling: Promise.resolve(readLeveling(guildId, stored)),
-    expiresAt: Date.now() + LEVELING_CACHE_MS,
-  })
+  cacheLeveling(guildId, Promise.resolve(readLevelingAndSyncBackup(guildId, stored)))
   logger.info({ guildId, changes }, 'Leveling settings updated (MongoDB + JSON)')
 }
 

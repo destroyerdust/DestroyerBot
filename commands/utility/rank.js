@@ -1,7 +1,3 @@
-/**
- * @fileoverview Shows a member's level, XP and position in the server.
- */
-
 const { SlashCommandBuilder, InteractionContextType, EmbedBuilder } = require('discord.js')
 const { getLevelProgress, getRank, runLevelingCommand } = require('../../utils/leveling')
 
@@ -16,9 +12,6 @@ module.exports = {
       option.setName('user').setDescription('The member to show (default: you)')
     ),
 
-  /**
-   * @param {import('discord.js').ChatInputCommandInteraction} interaction
-   */
   execute(interaction) {
     return runLevelingCommand(interaction, async (settings, reply) => {
       const user = interaction.options.getUser('user') ?? interaction.user

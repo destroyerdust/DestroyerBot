@@ -1,8 +1,3 @@
-/**
- * @fileoverview Leveling configuration command
- * Lets server administrators choose how members earn XP and what a new level brings.
- */
-
 const {
   ChannelType,
   SlashCommandBuilder,
@@ -33,9 +28,6 @@ const levelOption = (option) =>
     .setMinValue(1)
     .setMaxValue(500)
 
-/**
- * Each subcommand returns its reply. A failed read or write throws
- */
 const subcommands = {
   async toggle({ guild, options }) {
     const enabled = options.getBoolean('enabled')
@@ -134,32 +126,25 @@ const subcommands = {
   },
 }
 
-/**
- * Add or remove a channel or role that earns no XP.
- * Deleted ones can't be picked in Discord, so they are cleared here too
- * @returns {Promise<string>} The reply
- */
 async function changeExclusions(guild, options, settings, { field, target, existing, plural }) {
-  const ids = settings[field].filter((id) => existing.has(id))
-  const isExcluded = ids.includes(target.id)
+  const idsStillInServer = settings[field].filter((id) => existing.has(id))
+  const isExcluded = idsStillInServer.includes(target.id)
 
   if (options.getString('action') === 'remove') {
     if (!isExcluded) return `${target} isn't excluded.`
-    await updateLevelingAsync(guild.id, { [field]: ids.filter((id) => id !== target.id) })
+    await updateLevelingAsync(guild.id, {
+      [field]: idsStillInServer.filter((id) => id !== target.id),
+    })
     return `${target} earns XP again.`
   }
   if (isExcluded) return `${target} is already excluded.`
-  if (ids.length >= MAX_LIST_LENGTH) {
+  if (idsStillInServer.length >= MAX_LIST_LENGTH) {
     return `You can exclude up to 25 ${plural}. Remove one first.`
   }
-  await updateLevelingAsync(guild.id, { [field]: [...ids, target.id] })
+  await updateLevelingAsync(guild.id, { [field]: [...idsStillInServer, target.id] })
   return `${target} no longer earns XP.`
 }
 
-/**
- * Build the overview of every setting and problem
- * @returns {EmbedBuilder}
- */
 function buildStatus(guild, settings) {
   const flag = (problem) => (problem ? ` (${problem})` : '')
   const listExclusions = (ids, prefix, existing) =>
@@ -217,10 +202,6 @@ function buildStatus(guild, settings) {
     )
 }
 
-/**
- * Leveling configuration command
- * @type {import('discord.js').Command}
- */
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('leveling')
@@ -352,12 +333,6 @@ module.exports = {
         )
     ),
 
-  /**
-   * Executes the leveling configuration command
-   * @async
-   * @param {import('discord.js').ChatInputCommandInteraction} interaction - The command interaction
-   * @returns {Promise<void>}
-   */
   async execute(interaction) {
     const { guild } = interaction
     const subcommand = interaction.options.getSubcommand()

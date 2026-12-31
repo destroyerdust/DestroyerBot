@@ -16,7 +16,6 @@ module.exports = {
       )
     }
 
-    // After autorole, which sends the full role list
     try {
       await leveling.handleJoin(member)
     } catch (error) {

@@ -1,6 +1,5 @@
 const mongoose = require('mongoose')
 
-// There is no level here, because it follows from the XP
 const memberLevelSchema = new mongoose.Schema({
   guildId: { type: String, required: true },
   userId: { type: String, required: true },

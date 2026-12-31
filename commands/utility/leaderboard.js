@@ -1,7 +1,3 @@
-/**
- * @fileoverview Shows the members with the most XP in the server.
- */
-
 const { SlashCommandBuilder, InteractionContextType, EmbedBuilder } = require('discord.js')
 const { getLeaderboard, getLevelProgress, runLevelingCommand } = require('../../utils/leveling')
 
@@ -14,9 +10,6 @@ module.exports = {
       option.setName('page').setDescription('The page to show (default: 1)').setMinValue(1)
     ),
 
-  /**
-   * @param {import('discord.js').ChatInputCommandInteraction} interaction
-   */
   execute(interaction) {
     return runLevelingCommand(interaction, async (settings, reply) => {
       const wantedPage = interaction.options.getInteger('page') ?? 1

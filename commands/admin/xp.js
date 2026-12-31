@@ -1,7 +1,3 @@
-/**
- * @fileoverview Lets server administrators change the XP of members.
- */
-
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -40,10 +36,6 @@ const addMemberOptions = (subcommand, minAmount) =>
         .setMaxValue(MAX_XP)
     )
 
-/**
- * Delete all XP of the server, once the admin has confirmed it
- * @param {import('discord.js').ChatInputCommandInteraction} interaction
- */
 async function confirmServerReset(interaction) {
   const { guild } = interaction
   const response = await interaction.reply({
@@ -119,9 +111,6 @@ module.exports = {
         )
     ),
 
-  /**
-   * @param {import('discord.js').ChatInputCommandInteraction} interaction
-   */
   execute(interaction) {
     return runLevelingCommand(interaction, async (settings, reply) => {
       const { guild, options } = interaction
