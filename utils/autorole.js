@@ -154,6 +154,19 @@ async function grantAfterDelay(member, settings) {
   })
 }
 
+async function waitForRules(member) {
+  if (!getConnectionStatus()) {
+    waitingInMemory.add(memberKey(member))
+    return
+  }
+  await scheduleJob({
+    type: JOB_TYPE,
+    guildId: member.guild.id,
+    status: 'waiting',
+    data: { userId: member.id },
+  })
+}
+
 /**
  * Handle a new member
  * @param {import('discord.js').GuildMember} member
@@ -166,18 +179,8 @@ async function handleJoin(member) {
   // Left over if they were here before and left while the bot was offline
   if (getConnectionStatus()) await cancelJobs(memberJobs(member))
 
-  if (!member.pending || member.user.bot) return grantAfterDelay(member, settings)
-
-  if (getConnectionStatus()) {
-    await scheduleJob({
-      type: JOB_TYPE,
-      guildId: member.guild.id,
-      status: 'waiting',
-      data: { userId: member.id },
-    })
-  } else {
-    waitingInMemory.add(memberKey(member))
-  }
+  if (member.pending && !member.user.bot) await waitForRules(member)
+  else await grantAfterDelay(member, settings)
 }
 
 /**
@@ -200,7 +203,7 @@ async function handleUpdate(oldMember, newMember) {
 }
 
 /**
- * Catch up on members who accepted the rules or left while the bot was offline
+ * Catch up on members who accepted the rules or left while the bot or MongoDB was down
  * @param {import('discord.js').Client} client
  */
 async function checkWaitingMembers(client) {
@@ -276,7 +279,10 @@ registerJobHandler(JOB_TYPE, async (job, client) => {
   if (!settings.enabled) return
 
   const member = await fetchMember(guild, job.data.userId)
-  if (member) await grantRoles(member, settings)
+  if (!member) return
+  // They left and returned while the bot was offline
+  if (member.pending) await waitForRules(member)
+  else await grantRoles(member, settings)
 })
 
 module.exports = {

@@ -1,5 +1,4 @@
 const { MessageFlags, PermissionFlagsBits } = require('discord.js')
-const mongoose = require('mongoose')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
 const { fetchMember, getRoleProblem } = require('./autorole')
@@ -365,22 +364,6 @@ async function catchUp(client) {
 }
 
 /**
- * Catch up now, and again each time MongoDB comes back
- * @param {import('discord.js').Client} client
- */
-async function startCatchingUp(client) {
-  const run = async () => {
-    try {
-      await runInOrder('leveling catch-up', () => catchUp(client))
-    } catch (error) {
-      logger.warn({ error: error.message }, 'Could not catch up on leveling')
-    }
-  }
-  mongoose.connection.on('connected', run)
-  await run()
-}
-
-/**
  * Delete all XP of a server
  * @param {string} guildId
  * @returns {Promise<{userId: string, xp: number}[]>} What the members in the server had
@@ -507,5 +490,4 @@ module.exports = {
   handleGuildRemoved,
   handleGuildJoined,
   catchUp,
-  startCatchingUp,
 }
