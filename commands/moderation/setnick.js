@@ -66,7 +66,7 @@ module.exports = {
       // Validate guild context
       if (!guild) {
         return interaction.editReply({
-          content: '❌ This command can only be used in a server.',
+          content: 'This command can only be used in a server.',
         })
       }
 
@@ -74,7 +74,7 @@ module.exports = {
       const targetMember = await guild.members.fetch(targetUser.id).catch(() => null)
       if (!targetMember) {
         return interaction.editReply({
-          content: '❌ The specified user is not a member of this server.',
+          content: 'The specified user is not a member of this server.',
         })
       }
 
@@ -82,7 +82,7 @@ module.exports = {
       const botMember = guild.members.me
       if (!botMember.permissions.has(PermissionFlagsBits.ManageNicknames)) {
         return interaction.editReply({
-          content: "❌ I don't have permission to manage nicknames in this server.",
+          content: "I don't have permission to manage nicknames in this server.",
         })
       }
 
@@ -92,43 +92,42 @@ module.exports = {
       if (!hasPermission) {
         return interaction.editReply({
           content:
-            "❌ You don't have permission to use this command. Only the server owner or authorized roles can use it.",
+            "You don't have permission to use this command. Only the server owner or authorized roles can use it.",
         })
       }
 
       // Prevent setting nickname for server owner
       if (targetMember.id === guild.ownerId) {
         return interaction.editReply({
-          content: "❌ You cannot change the server owner's nickname.",
+          content: "You cannot change the server owner's nickname.",
         })
       }
 
       // Prevent setting nickname for self
       if (targetMember.id === interaction.user.id) {
         return interaction.editReply({
-          content: '❌ You cannot change your own nickname using this command.',
+          content: 'You cannot change your own nickname using this command.',
         })
       }
 
       // Prevent setting nickname for bot itself
       if (targetMember.id === botMember.id) {
         return interaction.editReply({
-          content: '❌ I cannot change my own nickname.',
+          content: 'I cannot change my own nickname.',
         })
       }
 
       // Check role hierarchy
       if (targetMember.roles.highest.position >= commandMember.roles.highest.position) {
         return interaction.editReply({
-          content: '❌ You cannot change the nickname of someone with a higher or equal role.',
+          content: 'You cannot change the nickname of someone with a higher or equal role.',
         })
       }
 
       // Check if bot can modify this user
       if (targetMember.roles.highest.position >= botMember.roles.highest.position) {
         return interaction.editReply({
-          content:
-            '❌ I cannot change the nickname of someone with a higher or equal role than me.',
+          content: 'I cannot change the nickname of someone with a higher or equal role than me.',
         })
       }
 
@@ -140,8 +139,8 @@ module.exports = {
 
       // Success response
       const successMessage = newNickname
-        ? `✅ Changed ${targetMember.user.username}'s nickname from "${oldNickname}" to "${newNickname}"`
-        : `✅ Reset ${targetMember.user.username}'s nickname (was "${oldNickname}")`
+        ? `Changed ${targetMember.user.username}'s nickname from "${oldNickname}" to "${newNickname}"`
+        : `Reset ${targetMember.user.username}'s nickname (was "${oldNickname}")`
 
       await interaction.editReply({
         content: successMessage,
@@ -176,12 +175,12 @@ module.exports = {
       )
 
       // Provide user-friendly error response
-      let errorMessage = '❌ Failed to change nickname. Please try again.'
+      let errorMessage = "Couldn't change the nickname. Try again."
 
       if (error.code === 50013) {
-        errorMessage = "❌ I don't have permission to manage nicknames."
+        errorMessage = "I don't have permission to manage nicknames."
       } else if (error.code === 50035) {
-        errorMessage = '❌ Invalid nickname. Please check the length and content.'
+        errorMessage = 'Invalid nickname. Check the length and content.'
       }
 
       try {

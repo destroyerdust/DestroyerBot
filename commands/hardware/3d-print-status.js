@@ -12,6 +12,7 @@ const {
 const miniAPI = process.env.MINI_API
 const ownerId = process.env.OWNER_ID
 const logger = require('../../logger')
+const API_TIMEOUT_MS = 5000
 
 /**
  * 3D printer status command module
@@ -20,7 +21,7 @@ const logger = require('../../logger')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('3d-print-status')
-    .setDescription('Replies with 3D Print Status!')
+    .setDescription('Show the 3D printer status')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -41,8 +42,12 @@ module.exports = {
       })
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+
     const { temp_nozzle, temp_bed, material, progress, print_dur, project_name, time_est } =
-      await fetch(miniAPI).then((res) => res.json())
+      await fetch(miniAPI, { signal: AbortSignal.timeout(API_TIMEOUT_MS) }).then((res) =>
+        res.json()
+      )
 
     logger.info(secondsToDhms(time_est))
 
@@ -58,28 +63,26 @@ module.exports = {
       logger.info('Time Estimate: ' + time_est)
 
       statusEmbed = new EmbedBuilder()
-        .setColor(0x0099ff)
-        .setTitle('Mini+ Status')
+        .setColor(0x5865f2)
+        .setTitle('Mini+ status')
         .setDescription('' + project_name)
         .setThumbnail('https://cdn.prusa3d.com/content/images/product/original/2280.jpg')
         .addFields(
           { name: 'Progress', value: '' + progress + '%', inline: true },
-          { name: 'Print Duration', value: '' + print_dur, inline: true },
-          { name: 'Time Left: ', value: '' + secondsToDhms(time_est), inline: true },
-          { name: 'Nozzle Temp', value: '' + temp_nozzle },
-          { name: 'Bed Temp', value: '' + temp_bed },
+          { name: 'Print duration', value: '' + print_dur, inline: true },
+          { name: 'Time left', value: '' + secondsToDhms(time_est), inline: true },
+          { name: 'Nozzle temp', value: '' + temp_nozzle },
+          { name: 'Bed temp', value: '' + temp_bed },
           { name: 'Material', value: '' + material }
         )
     } else {
       statusEmbed = new EmbedBuilder()
-        .setColor(0x0099ff)
-        .setTitle('Mini+ Status')
-        .setDescription('Not Printing')
+        .setColor(0x5865f2)
+        .setTitle('Mini+ status')
+        .setDescription('Not printing')
         .setThumbnail('https://cdn.prusa3d.com/content/images/product/original/2280.jpg')
     }
-    await interaction
-      .reply({ embeds: [statusEmbed], flags: MessageFlags.Ephemeral })
-      .then(() => logger.info('Reply sent.'))
+    await interaction.editReply({ embeds: [statusEmbed] }).then(() => logger.info('Reply sent.'))
   },
 }
 

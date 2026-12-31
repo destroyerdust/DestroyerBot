@@ -21,7 +21,7 @@ const os = require('node:os')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('bot-stats')
-    .setDescription('Display bot statistics and status')
+    .setDescription('Show bot uptime, memory use and versions')
     .setIntegrationTypes([
       ApplicationIntegrationType.GuildInstall,
       ApplicationIntegrationType.UserInstall,
@@ -83,9 +83,8 @@ module.exports = {
       const guildsCached = client.guilds.cache.size
 
       const embed = new EmbedBuilder()
-        .setTitle('🤖 Bot Statistics')
-        .setDescription('Current bot status and system information')
-        .setColor(0x0099ff)
+        .setTitle('Bot statistics')
+        .setColor(0x5865f2)
         .setThumbnail(
           client.user.displayAvatarURL({
             size: 128,
@@ -95,42 +94,42 @@ module.exports = {
 
       // Basic stats
       embed.addFields(
-        { name: '⏱️ Uptime', value: uptimeStr, inline: true },
+        { name: 'Uptime', value: uptimeStr, inline: true },
         {
-          name: '🏠 Servers',
+          name: 'Servers',
           value: client.guilds.cache.size.toLocaleString(),
           inline: true,
         },
-        { name: '👥 Total Members', value: totalMembers.toLocaleString(), inline: true }
+        { name: 'Total members', value: totalMembers.toLocaleString(), inline: true }
       )
 
       // Performance stats
       embed.addFields(
-        { name: '⚡ Ping', value: `${Math.round(client.ws.ping)}ms`, inline: true },
-        { name: '💾 Memory Used', value: `${memUsed}MB`, inline: true },
-        { name: '📊 Memory Total', value: `${memTotal}MB`, inline: true }
+        { name: 'Ping', value: `${Math.round(client.ws.ping)}ms`, inline: true },
+        { name: 'Memory used', value: `${memUsed}MB`, inline: true },
+        { name: 'Memory total', value: `${memTotal}MB`, inline: true }
       )
 
       // System & Cache info
       embed.addFields(
         {
-          name: '🔧 Commands Loaded',
+          name: 'Commands loaded',
           value: client.commands.size.toLocaleString(),
           inline: true,
         },
-        { name: '👤 Users Cached', value: usersCached.toLocaleString(), inline: true },
-        { name: '📺 Channels Cached', value: channelsCached.toLocaleString(), inline: true }
+        { name: 'Users cached', value: usersCached.toLocaleString(), inline: true },
+        { name: 'Channels cached', value: channelsCached.toLocaleString(), inline: true }
       )
 
       // Versions & System
       embed.addFields(
-        { name: '🟢 Node.js', value: process.version, inline: true },
+        { name: 'Node.js', value: process.version, inline: true },
         {
-          name: '🔷 Discord.js',
+          name: 'Discord.js',
           value: discordJsVersion,
           inline: true,
         },
-        { name: '🖥️ System', value: systemInfo, inline: true }
+        { name: 'System', value: systemInfo, inline: true }
       )
 
       await interaction.editReply({ embeds: [embed] })
@@ -162,7 +161,7 @@ module.exports = {
       )
 
       try {
-        const errorMessage = '❌ Failed to retrieve bot statistics. Please try again.'
+        const errorMessage = "Couldn't load bot statistics. Try again."
 
         await interaction.editReply({ content: errorMessage })
       } catch (replyError) {

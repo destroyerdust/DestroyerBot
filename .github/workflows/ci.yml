@@ -11,9 +11,20 @@ jobs:
     name: Format & Lint
     runs-on: ubuntu-latest
 
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.0 # The oldest version that package.json allows
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v1
@@ -23,3 +34,14 @@ jobs:
 
       - name: Prettier format check
         run: bun run format:check
+
+      - name: ESLint
+        run: bun run lint
+
+      - name: Syntax check
+        run: bun run build
+
+      - name: Tests
+        run: bun run test
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017

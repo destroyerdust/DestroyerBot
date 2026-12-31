@@ -46,7 +46,7 @@ module.exports = {
     const newContent = newMessage.content || '*No content*'
 
     const embed = new EmbedBuilder()
-      .setTitle('Message Edited')
+      .setTitle('Message edited')
       .setURL(newMessage.url)
       .setAuthor({
         name: newMessage.author.tag,

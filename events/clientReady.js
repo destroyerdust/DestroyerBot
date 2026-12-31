@@ -2,6 +2,9 @@ const { Events } = require('discord.js')
 const logger = require('../logger')
 const { connectToDatabase, setProfilingLevel, getSlowQueries } = require('../utils/database')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { checkWaitingMembers, loadMembersForRestore } = require('../utils/autorole')
+const leveling = require('../utils/leveling')
+const { startScheduler } = require('../utils/scheduler')
 
 module.exports = {
   name: Events.ClientReady,
@@ -93,5 +96,15 @@ module.exports = {
       logger.error({ error: error.message, stack: error.stack }, 'Failed to initialize database')
       // Continue running even if database fails - will use JSON fallback
     }
+
+    // Not in the block above, because the scheduler keeps trying to reach MongoDB
+    startScheduler(client)
+    try {
+      await checkWaitingMembers(client)
+      await loadMembersForRestore(client)
+    } catch (error) {
+      logger.warn({ error: error.message }, 'Could not catch up on autorole members')
+    }
+    await leveling.startCatchingUp(client)
   },
 }

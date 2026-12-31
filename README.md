@@ -60,6 +60,40 @@ Let new members know they're in the right place using the `/welcome` command sui
 - Toggle, status overview, and test sends (`/welcome toggle|status|test`)
 - Per-guild settings persisted to MongoDB with JSON fallback for resilience
 
+### Autorole
+
+Give new members and bots their roles automatically with the `/autorole` command suite. It works on its own, with or without welcome messages.
+
+**Features:**
+
+- Up to 5 roles for members and 5 for bots (`/autorole add|remove`)
+- Members in Discord's rules screening get their roles after they accept the rules
+- Optional delay of up to 7 days that survives restarts (`/autorole delay`)
+- Optional restore of old roles for returning members, except admin and moderation roles (`/autorole restore`)
+- `/autorole status` shows every setting and any role the bot can't give out
+
+The bot needs the Manage Roles permission, and its own role must be above every role it gives out.
+
+### Leveling
+
+Members earn XP by chatting, gain levels and roles, and see where they stand. It is off by default.
+
+**Features:**
+
+- `/rank` and `/leaderboard` show levels, XP and positions
+- 15 to 25 XP per message, at most once every 60 seconds (`/leveling xp`)
+- Channels and roles that earn no XP, up to 25 each (`/leveling exclude-channel|exclude-role`). Threads follow their channel, and bots never earn XP
+- Up to 25 reward roles (`/leveling reward-set|reward-remove`). Members keep them all or only the highest (`/leveling reward-mode`)
+- Level-up messages in the current channel, a fixed channel or not at all (`/leveling announce`), with your own text (`/leveling message`). They only ping the member who levelled up
+- `/leveling status` shows every setting and any role or channel that doesn't work
+- `/xp add|remove|set|reset` changes the XP of a member, or resets the whole server
+- Members who leave are hidden, and get their XP and reward roles back when they return
+- XP is deleted 30 days after the bot leaves a server
+
+A new reward or reward mode applies to each member at their next level-up, return or `/xp` change.
+
+The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -117,65 +151,102 @@ An automated moderation logging system that tracks message activities in Discord
 
 ## Commands
 
-### Utility Commands
+`/help` shows the same groups in the same order.
 
-- `/help` - Display comprehensive information about all available bot commands (owner-only commands are hidden from regular users)
-- `/ping` - Replies with Pong!
-- `/user-info` - Display info about yourself
+### Server info
+
+#### Server and channels
+
 - `/server-info` - Display comprehensive server information including channels, roles, members, and features
-- `/role-info <role>` - Display detailed information about a server role (ID, color, permissions, member count, etc.)
-- `/role-list` - Display a complete list of all server roles sorted by hierarchy with member counts and color indicators
 - `/channel-info [channel]` - Display detailed information about a channel (defaults to current channel, supports all channel types)
+
+#### Members
+
+- `/user-info` - Display info about yourself
 - `/avatar-info [user]` - Display a user's avatar with high-quality image and download links (defaults to command user)
 
-### Gaming Commands
+#### Roles
 
-- `/rio` - Raider IO World of Warcraft information
-  - `character` subcommand with required `realm` option
-  - `guild` subcommand with required `realm` option
+- `/role-info <role>` - Display detailed information about a server role (ID, color, permissions, member count, etc.)
+- `/role-list` - Display a complete list of all server roles sorted by hierarchy with member counts
 
-- `/archidekt` - Archidekt deck lookup and card search
-  - `deck` subcommand with optional `deck` (ID or Alias) (uses your default linked deck if omitted): Show deck summary, owner, and card count
-  - `search` subcommand with required `query` and optional `deck` (ID or Alias): Find cards by `oracleCard.name` (case-insensitive) with safe, truncated results
-  - `link` (with optional alias + default flag) / `unlink` (by deck ID or alias) / `default` (show or set) / `list` to manage multiple linked decks per user
+### Management
 
-- `/wow` - World of Warcraft information and utilities
-  - `realm` subcommand with required `realm` option and optional `region` option: Get realm status, population, and connected realm information
-  - `token` subcommand with optional `region` option: Get current WoW Token prices and market data
-  - Uses Blizzard API (requires `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` environment variables)
-
-### Moderation Commands
+#### Members and messages
 
 - `/kick` - Select a member and kick them (note: this is a demo command)
 - `/setnick` - Set a member's nickname in the server (server owner only by default, configurable via permission system)
+- `/clean` - Delete bot messages in the current channel (server owner only by default, configurable via permission system)
 
-### Administrative Commands
+#### Logs and welcome
+
+- `/log` - Configure logging (channel, event toggles, status, test)
+- `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
+- `/autorole` - Give new members roles automatically (status, toggle, add, remove, delay, restore)
+
+#### Leveling
+
+- `/rank [user]` - Show your level, XP and position, or another member's
+- `/leaderboard [page]` - Show the members with the most XP, ten per page
+- `/leveling` - Configure leveling (status, toggle, xp, announce, message, exclude-channel, exclude-role, reward-set, reward-remove, reward-mode)
+- `/xp` - Change the XP of members (add, remove, set, reset)
+
+#### Command access
 
 - `/permission` - Manage command-level permissions
   - `list` - View all configured permissions and disabled commands
   - `reset` - Clear all role restrictions
   - `set` - Add a role restriction to a command
   - `remove` - Remove a role restriction from a command
-- `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
-- `/log` - Configure logging (channel, event toggles, status, test)
 - `/togglecommand` - Enable or disable individual commands per guild
 
-### Global Commands
+### Games
 
-- `/3d-print-status` - Check 3D print status (private command, only accessible by bot owner and hidden from help for regular users)
-- `/weather` - Get current weather for a location
-  - Required `location` option: City name (e.g., "New York" or "London,UK")
-  - Optional `units` option: Temperature units (Celsius (default), Fahrenheit, or Canadian)
-  - Uses Pirate Weather API (free, government weather data)
-  - Responses are private/ ephemeral (only visible to the command user)
+#### World of Warcraft
 
-### Pokemon Commands
+- `/rio` - Raider IO World of Warcraft information
+  - `character` subcommand with required `realm` option
+  - `guild` subcommand with required `realm` option
+
+- `/wow` - World of Warcraft information and utilities
+  - `realm` subcommand with required `realm` option and optional `region` option: Get realm status, population, and connected realm information
+  - `token` subcommand with optional `region` option: Get current WoW Token prices and market data
+  - Uses Blizzard API (requires `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` environment variables)
+
+#### Cards and dice
 
 - `/pokemon` - Pokemon TCG card information
   - `search` subcommand with required `query` option: Search cards by name (e.g., "charizard")
   - `random` subcommand: Get a random Pokemon card
   - Uses Pokemon TCG API (free with API key)
   - Shows card images, stats, types, prices, and more
+
+- `/archidekt` - Archidekt deck lookup and card search
+  - `deck` subcommand with optional `deck` (ID or Alias) (uses your default linked deck if omitted): Show deck summary, owner, and card count
+  - `search` subcommand with required `query` and optional `deck` (ID or Alias): Find cards by `oracleCard.name` (case-insensitive) with safe, truncated results
+  - `link` (with optional alias + default flag) / `unlink` (by deck ID or alias) / `default` (show or set) / `list` to manage multiple linked decks per user
+
+- `/roll` - Roll dice of various types
+
+### Utility
+
+#### Bot
+
+- `/help` - Display comprehensive information about all available bot commands (owner-only commands are hidden from regular users)
+- `/ping` - Replies with Pong!
+- `/bot-stats` - Display bot statistics and status
+
+#### Weather
+
+- `/weather` - Get current weather for a location
+  - Required `location` option: City name (e.g., "New York" or "London,UK")
+  - Optional `units` option: Temperature units (Celsius (default), Fahrenheit, or Canadian)
+  - Uses Pirate Weather API (free, government weather data)
+  - Responses are private/ ephemeral (only visible to the command user)
+
+#### Owner only
+
+- `/3d-print-status` - Check 3D print status (private command, only accessible by bot owner and hidden from help for regular users)
 
 ## Development
 
@@ -187,7 +258,7 @@ An automated moderation logging system that tracks message activities in Discord
 - `bun stop` - Stop the bot
 - `bun run format` - Format code with Prettier
 - `bun run format:check` - Check code formatting with Prettier
-- `bun test` - Run tests (placeholder script)
+- `bun run test` - Run the tests in `test/`
 
 ### Tools
 
@@ -255,7 +326,7 @@ LOG_LEVEL=debug
 
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, and logging configurations. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, and member XP. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 

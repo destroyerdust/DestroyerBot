@@ -14,13 +14,14 @@ const logger = require('../../logger')
 // Blizzard API configuration
 const blizzardClientId = process.env.BLIZZARD_CLIENT_ID
 const blizzardClientSecret = process.env.BLIZZARD_CLIENT_SECRET
+const API_TIMEOUT_MS = 5000
 
 // Region choices for Discord command options
 const REGION_CHOICES = [
-  { name: '🇺🇸 US', value: 'us' },
-  { name: '🇪🇺 EU', value: 'eu' },
-  { name: '🇰🇷 KR', value: 'kr' },
-  { name: '🇹🇼 TW', value: 'tw' },
+  { name: 'US', value: 'us' },
+  { name: 'EU', value: 'eu' },
+  { name: 'KR', value: 'kr' },
+  { name: 'TW', value: 'tw' },
 ]
 
 const VERSION_CHOICES = [
@@ -34,14 +35,6 @@ const FACTION_COLORS = {
   Roleplaying: 0xff7c0a,
   PvP: 0xc41e3a,
   PvE: 0xff7c0a,
-}
-
-// Population level to emoji mapping
-const POPULATION_EMOJIS = {
-  Low: '📉',
-  Medium: '📊',
-  High: '📈',
-  Full: '🔴',
 }
 
 // Constants for currency conversion
@@ -75,21 +68,12 @@ function formatCurrency(copper) {
 }
 
 /**
- * Gets emoji for population level
- * @param {string} population - Population level from API
- * @returns {string} Emoji representing population
- */
-function getPopulationEmoji(population) {
-  return POPULATION_EMOJIS[population] || '❓'
-}
-
-/**
  * Gets color for realm type/category
  * @param {string} category - Realm category from API
  * @returns {number} Color code for embed
  */
 function getRealmColor(category) {
-  return FACTION_COLORS[category] || 0x0099ff
+  return FACTION_COLORS[category] || 0x5865f2
 }
 
 /**
@@ -150,7 +134,7 @@ function validateBlizzardCredentials() {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('wow')
-    .setDescription('🗡️ World of Warcraft information and utilities')
+    .setDescription('Check World of Warcraft realm status and token prices')
     .setContexts([
       InteractionContextType.Guild,
       InteractionContextType.PrivateChannel,
@@ -159,7 +143,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('realm')
-        .setDescription('🌐 Get realm status and connected realm information')
+        .setDescription('Show realm status and connected realms')
         .addStringOption((option) =>
           option
             .setName('realm')
@@ -178,7 +162,7 @@ module.exports = {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('token')
-        .setDescription('🪙 Get current WoW Token prices and market data')
+        .setDescription('Show the current WoW Token price')
         .addStringOption((option) =>
           option
             .setName('region')
@@ -254,7 +238,7 @@ module.exports = {
         'WoW command aborted due to missing Blizzard credentials'
       )
       return interaction.reply({
-        content: '❌ Blizzard API credentials are not configured. Please try again later.',
+        content: 'Blizzard API credentials are not configured. Try again later.',
         flags: MessageFlags.Ephemeral,
       })
     }
@@ -289,7 +273,7 @@ module.exports = {
         },
         'WoW command error'
       )
-      await interaction.editReply('An error occurred while fetching WoW data.')
+      await interaction.editReply("Couldn't get WoW data.")
     }
   },
 }
@@ -319,7 +303,7 @@ async function handleRealmCommand(interaction, region) {
       'Invalid realm parameter provided'
     )
     return interaction.editReply({
-      content: '❌ Please provide a valid realm name.',
+      content: 'Enter a valid realm name.',
     })
   }
 
@@ -362,6 +346,7 @@ async function handleRealmCommand(interaction, region) {
     const realmResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/realm/${encodeURIComponent(realmSlug)}?namespace=dynamic-${region}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -372,7 +357,7 @@ async function handleRealmCommand(interaction, region) {
     if (!realmResponse.ok) {
       if (realmResponse.status === 404) {
         return interaction.editReply(
-          `❌ Realm "${cleanRealm}" not found in region ${region.toUpperCase()}.`
+          `Realm "${cleanRealm}" not found in region ${region.toUpperCase()}.`
         )
       }
       throw new Error(`Blizzard API error: ${realmResponse.status}`)
@@ -409,6 +394,7 @@ async function handleRealmCommand(interaction, region) {
     const connectedRealmsResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/connected-realm/${connectedRealmId}?namespace=dynamic-${region}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -452,20 +438,19 @@ async function handleRealmCommand(interaction, region) {
 
     // Create embed
     const embed = new EmbedBuilder()
-      .setTitle(`🌐 ${realmData.name} (${realmData.region.name})`)
+      .setTitle(`${realmData.name} (${realmData.region.name})`)
       .setColor(getRealmColor(realmData.category))
-      .setDescription(`*${realmData.category} Realm*`)
+      .setDescription(`${realmData.category} realm`)
 
     // Basic realm info
     const statusEmoji = connectedData.status.name === 'Up' ? '🟢' : '🔴'
-    const populationEmoji = getPopulationEmoji(connectedData.population.name)
 
     embed.addFields(
       { name: 'Status', value: `${statusEmoji} ${connectedData.status.name}`, inline: true },
       { name: 'Type', value: realmData.type.name, inline: true },
       {
         name: 'Population',
-        value: `${populationEmoji} ${connectedData.population.name}`,
+        value: connectedData.population.name,
         inline: true,
       }
     )
@@ -478,7 +463,7 @@ async function handleRealmCommand(interaction, region) {
         .join(', ')
 
       embed.addFields({
-        name: '🔗 Connected Realms',
+        name: 'Connected realms',
         value: connectedNames || 'None',
         inline: false,
       })
@@ -503,9 +488,9 @@ async function handleRealmCommand(interaction, region) {
       'Realm command error'
     )
 
-    let errorMessage = '❌ Unable to fetch realm information.'
+    let errorMessage = "Couldn't get realm information."
     if (error.message.includes('Blizzard API')) {
-      errorMessage = '🔧 Blizzard API is currently experiencing issues. Please try again later.'
+      errorMessage = 'Blizzard API is having problems. Try again later.'
     }
 
     await interaction.editReply(errorMessage)
@@ -562,6 +547,7 @@ async function handleTokenCommand(interaction, region, version) {
     const tokenResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/token/?namespace=${namespace}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -615,19 +601,19 @@ async function handleTokenCommand(interaction, region, version) {
 
     // Create embed
     const embed = new EmbedBuilder()
-      .setTitle('🪙 WoW Token Price')
+      .setTitle('WoW Token price')
       .setColor(0xffd700)
-      .setDescription(`Current ${versionLabel} price in ${region.toUpperCase()} region`)
+      .setDescription(`${versionLabel}, ${region.toUpperCase()}`)
 
     embed.addFields({
-      name: '💰 Current Price',
+      name: 'Price',
       value: formattedPrice,
       inline: true,
     })
 
     // Add helpful links
     embed.addFields({
-      name: '🔗 Token Tools',
+      name: 'Token tools',
       value: '[WoWToken.app](https://wowtoken.app/) • [WoWAuction.us](https://wowauction.us/token)',
       inline: false,
     })
@@ -652,9 +638,9 @@ async function handleTokenCommand(interaction, region, version) {
       'Token command error'
     )
 
-    let errorMessage = '❌ Unable to fetch WoW Token price.'
+    let errorMessage = "Couldn't get the WoW Token price."
     if (error.message.includes('Blizzard API')) {
-      errorMessage = '🔧 Blizzard API is currently experiencing issues. Please try again later.'
+      errorMessage = 'Blizzard API is having problems. Try again later.'
     }
 
     await interaction.editReply(errorMessage)
@@ -686,6 +672,7 @@ async function getBlizzardAccessToken() {
   logger.debug('Initiating Blizzard API authentication request')
 
   const authResponse = await fetch('https://us.battle.net/oauth/token', {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',

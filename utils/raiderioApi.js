@@ -4,6 +4,7 @@ const logger = require('../logger')
 const BASE_URL = 'https://raider.io/api/v1'
 const USER_AGENT = 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)'
 const API_KEY = process.env.RAIDER_IO_API_KEY
+const API_TIMEOUT_MS = 5000
 
 /**
  * Custom error class for RaiderIO API errors
@@ -77,15 +78,15 @@ function buildApiUrl(endpoint, params) {
  */
 function getErrorMessage(status, resourceType = 'Resource', name = '', realm = '', region = '') {
   if (status === 404 && name && realm) {
-    return `❌ ${resourceType} "${name}" not found on realm "${realm}" in region ${region.toUpperCase()}.`
+    return `${resourceType} "${name}" not found on realm "${realm}" in region ${region.toUpperCase()}.`
   } else if (status === 404) {
-    return `❌ ${resourceType} not found or API error.`
+    return `${resourceType} not found or API error.`
   } else if (status === 429) {
-    return '⚠️ Raider.IO API rate limit exceeded. Please try again later.'
+    return 'Raider.IO rate limit reached. Try again later.'
   } else if (status >= 500) {
-    return '🔧 Raider.IO API is currently experiencing issues. Please try again later.'
+    return 'Raider.IO API is having problems. Try again later.'
   } else {
-    return `❌ ${resourceType} not found or API error.`
+    return `${resourceType} not found or API error.`
   }
 }
 
@@ -105,6 +106,7 @@ async function fetchRaiderIO(endpoint, params, logContext = {}) {
   logger.debug(`Final API URL: ${redactApiKey(apiUrl)}`)
 
   const response = await fetch(apiUrl, {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
     headers: {
       'User-Agent': USER_AGENT,
     },
