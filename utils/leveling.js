@@ -2,12 +2,12 @@
  * @fileoverview XP for messages, levels, and the messages and roles that come with them.
  */
 
-const { PermissionFlagsBits } = require('discord.js')
+const { MessageFlags, PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
 const { getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
-const { getCachedLevelingAsync } = require('./guildSettings')
+const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
 const JOB_TYPE = 'leveling-cleanup'
@@ -15,6 +15,8 @@ const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_XP = 1_000_000_000
 const MAX_MESSAGE_LENGTH = 2000
 const MEMBERS_PER_REQUEST = 100 // Discord's limit
+const MEMBERS_PER_PAGE = 10
+const UNAVAILABLE = 'Leveling is unavailable right now. Try again later.'
 
 /**
  * Split an XP total into a level and the progress to the next one
@@ -315,12 +317,79 @@ async function catchUp(client) {
   }
 }
 
+// Who is on the leaderboard, in which order. /rank must follow the same rules
+const ranked = (guildId) => ({ guildId, inGuild: true, xp: { $gt: 0 } })
+const RANK_ORDER = { xp: -1, userId: 1 }
+
+/**
+ * Get a member's XP and position
+ * @param {string} guildId
+ * @param {string} userId
+ * @returns {Promise<{xp: number, position: number}|null>} Null if they are not on the leaderboard
+ */
+async function getRank(guildId, userId) {
+  const stored = await MemberLevel.findOne({ ...ranked(guildId), userId })
+  if (!stored) return null
+  const { xp } = stored
+  const ahead = await MemberLevel.countDocuments({
+    ...ranked(guildId),
+    $or: [{ xp: { $gt: xp } }, { xp, userId: { $lt: userId } }],
+  })
+  return { xp, position: ahead + 1 }
+}
+
+/**
+ * Get one page of the leaderboard, or the last page if there are fewer
+ * @param {string} guildId
+ * @param {number} wantedPage - Starts at 1
+ * @returns {Promise<{page: number, pages: number, members: Object[]}>}
+ */
+async function getLeaderboard(guildId, wantedPage) {
+  const pages = Math.ceil((await MemberLevel.countDocuments(ranked(guildId))) / MEMBERS_PER_PAGE)
+  const page = Math.max(1, Math.min(wantedPage, pages))
+  const skipped = (page - 1) * MEMBERS_PER_PAGE
+  const stored = await MemberLevel.find(ranked(guildId))
+    .sort(RANK_ORDER)
+    .skip(skipped)
+    .limit(MEMBERS_PER_PAGE)
+  const members = stored.map(({ userId, xp }, index) => ({
+    userId,
+    xp,
+    position: skipped + index + 1,
+  }))
+  return { page, pages, members }
+}
+
+/**
+ * Run a command that needs leveling to be on, and tell the user when it is off or unavailable
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ * @param {(settings: Object, reply: (content: string) => Promise) => Promise} run - `reply` is private
+ */
+async function runLevelingCommand(interaction, run) {
+  const reply = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral })
+  try {
+    const settings = await getLevelingAsync(interaction.guild.id)
+    if (!settings.enabled) await reply('Leveling is turned off in this server.')
+    else await run(settings, reply)
+  } catch (error) {
+    logger.error(
+      { guildId: interaction.guild.id, command: interaction.commandName, error: error.message },
+      'Error running a leveling command'
+    )
+    if (!interaction.replied) await reply(UNAVAILABLE)
+  }
+}
+
 registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
   if (!client.guilds.cache.has(guildId)) await MemberLevel.deleteMany({ guildId })
 })
 
 module.exports = {
+  UNAVAILABLE,
   getLevelProgress,
+  getRank,
+  getLeaderboard,
+  runLevelingCommand,
   handleMessage,
   handleJoin,
   handleUpdate,

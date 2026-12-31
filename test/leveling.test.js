@@ -47,7 +47,18 @@ const { catchUp, getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
 const ScheduledJob = require('../models/ScheduledJob')
-const { Client, MessageType, Partials, PermissionFlagsBits: Flags } = require('discord.js')
+const {
+  ApplicationCommandOptionType: OptionType,
+  Client,
+  Collection,
+  embedLength,
+  MessageType,
+  Partials,
+  PermissionFlagsBits: Flags,
+} = require('discord.js')
+const commands = ['utility/rank', 'utility/leaderboard'].map((file) =>
+  require(`../commands/${file}`)
+)
 const eventFiles = [
   'guildMemberAdd',
   'guildMemberAddAutorole',
@@ -67,6 +78,7 @@ const USER = '300'
 const CHAT = '500'
 const LEVELS = '501'
 const THREAD = '502'
+const REPLY = '8000'
 const DEFAULTS = {
   enabled: false,
   xpMin: 15,
@@ -98,6 +110,7 @@ let posts
 let discordRoles
 let gateway
 let inDiscord
+let replies
 let chunkRequests
 
 const role = (id, position, extra = {}) => ({
@@ -166,11 +179,13 @@ function answerRequests() {
       has(userId).filter((id) => id !== roleId)
     )
   }
-  client.rest.patch = async (route, { body }) =>
-    change(
+  client.rest.patch = async (route, { body }) => {
+    if (route.startsWith('/webhooks')) return saveReply(body)
+    return change(
       parts(route)[0],
       body.roles.filter((id) => id !== GUILD)
     )
+  }
   // Discord answers a request for members with the ones that are in the server
   const send = ({ d }) => {
     chunkRequests.push(d.user_ids.length)
@@ -189,7 +204,14 @@ function answerRequests() {
     )
   }
   client.ws.shards.set(0, { id: 0, send })
+  const saveReply = ({ content, embeds, flags, components }) => {
+    replies.push({ content, embed: embeds?.[0], isPrivate: flags === 64, components })
+    return { id: REPLY, channel_id: CHAT, author: { id: BOT } }
+  }
   client.rest.post = async (route, { body }) => {
+    if (route.startsWith('/interactions')) {
+      return { interaction: {}, resource: { type: body.type, message: saveReply(body.data) } }
+    }
     const channelId = route.split('/')[2]
     posts.push({ channelId, content: body.content, allowed_mentions: body.allowed_mentions })
     return { id: nextId(), channel_id: channelId, author: { id: BOT }, content: body.content }
@@ -208,10 +230,12 @@ beforeEach(async () => {
   posts = []
   discordRoles = new Map()
   gateway = true
+  replies = []
   inDiscord = new Set([BOT, OWNER, ADMIN, USER])
   chunkRequests = []
   client = new Client({ intents: [], partials: [Partials.GuildMember] })
   client.user = { id: BOT }
+  client.commands = new Collection(commands.map((command) => [command.data.name, command]))
   guild = client.guilds._add(guildData(GUILD))
   answerRequests()
   for (const event of eventFiles) {
@@ -264,6 +288,61 @@ async function join(extra) {
 async function acceptRules() {
   client.actions.GuildMemberUpdate.handle({ guild_id: GUILD, ...memberData(USER) }, { status: 0 })
   await settled()
+}
+const interactionData = (userId) => ({
+  id: nextId(),
+  application_id: BOT,
+  token: 'token',
+  guild_id: GUILD,
+  channel: { id: CHAT, type: 0 },
+  member: { ...memberData(userId, guild.members.cache.get(userId)._roles), permissions: '0' },
+  entitlements: [],
+  authorizing_integration_owners: {},
+})
+// Sends what Discord sends for a slash command, for example '/xp add' with { user: USER, amount: 5 }
+function startCommand(path, values = {}, userId = ADMIN) {
+  const [name, subcommand] = path.slice(1).split(' ')
+  const definition = client.commands.get(name).data.toJSON()
+  const { options } = subcommand
+    ? definition.options.find((option) => option.name === subcommand)
+    : definition
+  const resolved = { users: {}, members: {}, roles: {}, channels: {} }
+  const given = Object.entries(values).map(([key, value]) => {
+    const { type } = options.find((option) => option.name === key)
+    if (type === OptionType.User) {
+      const member = guild.members.cache.get(value)
+      const { user } = memberData(value, [], { bot: member?.user.bot })
+      resolved.users[value] = user
+      const { user: _, ...rest } = memberData(value, member?._roles)
+      if (member) resolved.members[value] = rest
+    }
+    if (type === OptionType.Role) {
+      const { name, position, managed } = guild.roles.cache.get(value)
+      resolved.roles[value] = { id: value, name, position, managed }
+    }
+    if (type === OptionType.Channel) resolved.channels[value] = { id: value, type: 0 }
+    return { name: key, type, value }
+  })
+  client.actions.InteractionCreate.handle({
+    ...interactionData(userId),
+    type: 2,
+    data: {
+      id: '1',
+      name,
+      type: 1,
+      options: subcommand ? [{ name: subcommand, type: 1, options: given }] : given,
+      resolved,
+    },
+  })
+}
+async function command(...args) {
+  startCommand(...args)
+  await settled()
+  return replies.at(-1)
+}
+async function assertPrivate(expected, ...args) {
+  const { content, isPrivate } = await command(...args)
+  assert.deepEqual({ content, isPrivate }, { content: expected, isPrivate: true })
 }
 const inGuild = async (userId) => (await stored(userId)).inGuild
 const levelUps = () => posts.map(({ channelId, content }) => [channelId, content])
@@ -852,4 +931,99 @@ test('the startup check plans missing cleanups and cancels wrong ones', { skip }
       ['3', 'pending', true],
     ]
   )
+})
+
+const OFF = 'Leveling is turned off in this server.'
+const UNAVAILABLE = 'Leveling is unavailable right now. Try again later.'
+const values = ({ embed }) =>
+  Object.fromEntries(embed.fields.map(({ name, value }) => [name, value]))
+
+test('/rank shows level, XP, XP to the next level and position', { skip }, async () => {
+  await turnOn()
+  await giveXp(1300)
+  await giveXp(2000, ADMIN)
+  const reply = await command('/rank', { user: USER })
+  assert.equal(reply.isPrivate, false)
+  assert.equal(reply.embed.title, 'Rank of user300')
+  assert.deepEqual(values(reply), {
+    Level: '5',
+    XP: '1,300',
+    'XP to level 6': '325',
+    Position: '#2',
+  })
+  assert.equal(values(await command('/rank')).Position, '#1', 'without a user it is your own')
+})
+
+test('/rank says when a member has no XP', { skip }, async () => {
+  await turnOn()
+  await assertPrivate("user300 hasn't earned any XP yet.", '/rank', { user: USER })
+  await giveXp(0)
+  await assertPrivate("user300 hasn't earned any XP yet.", '/rank', { user: USER })
+  await giveXp(500, BOT)
+  await assertPrivate("user200 hasn't earned any XP yet.", '/rank', { user: BOT })
+})
+
+test('/leaderboard and /rank agree, also about ties and hidden members', { skip }, async () => {
+  await turnOn()
+  // The IDs differ in length, and the ties are not stored in ID order
+  const xp = { 399: 500, 305: 500, 1301: 500, 307: 900, 308: 10, 309: 0, 310: 700, 311: 499 }
+  for (const [userId, amount] of Object.entries(xp).reverse()) {
+    guild.members._add(memberData(userId))
+    await giveXp(amount, userId, { inGuild: userId !== '310' })
+  }
+  const { embed, isPrivate } = await command('/leaderboard')
+  assert.equal(isPrivate, false)
+  assert.equal(
+    embed.description,
+    [
+      '**1.** <@307>: level 4, 900 XP',
+      '**2.** <@1301>: level 3, 500 XP',
+      '**3.** <@305>: level 3, 500 XP',
+      '**4.** <@399>: level 3, 500 XP',
+      '**5.** <@311>: level 3, 499 XP',
+      '**6.** <@308>: level 0, 10 XP',
+    ].join('\n')
+  )
+  const order = ['307', '1301', '305', '399', '311', '308']
+  for (const [index, user] of order.entries()) {
+    assert.equal(values(await command('/rank', { user })).Position, `#${index + 1}`)
+  }
+})
+
+test(
+  '/leaderboard shows ten members per page, and the last page past the end',
+  { skip },
+  async () => {
+    await turnOn()
+    for (let i = 1; i <= 23; i++) await giveXp(1000 - i, String(400 + i))
+    const page = async (number) => {
+      const { embed } = await command('/leaderboard', number && { page: number })
+      const positions = [...embed.description.matchAll(/\*\*(\d+)\.\*\* <@(\d+)>/g)]
+      assert.ok(positions.every(([, position, id]) => Number(id) === 400 + Number(position)))
+      return [Number(positions[0][1]), positions.length, embed.footer.text]
+    }
+    assert.deepEqual(await page(), [1, 10, 'Page 1 of 3'])
+    assert.deepEqual(await page(2), [11, 10, 'Page 2 of 3'])
+    assert.deepEqual(await page(3), [21, 3, 'Page 3 of 3'])
+    assert.deepEqual(await page(9_000_000), [21, 3, 'Page 3 of 3'])
+  }
+)
+
+test('an empty leaderboard gets a short reply', { skip }, async () => {
+  await turnOn()
+  await giveXp(0)
+  await assertPrivate('Nobody has earned any XP yet.', '/leaderboard')
+})
+
+test('/rank and /leaderboard say when leveling is off', { skip }, async () => {
+  await giveXp(300)
+  await assertPrivate(OFF, '/rank')
+  await assertPrivate(OFF, '/leaderboard')
+})
+
+test('/rank and /leaderboard say when MongoDB is down', async () => {
+  await whileMongoIsDown(async () => {
+    await assertPrivate(UNAVAILABLE, '/rank')
+    await assertPrivate(UNAVAILABLE, '/leaderboard')
+  })
 })
