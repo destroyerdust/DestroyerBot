@@ -14,10 +14,11 @@ const API_TIMEOUT = 8000 // 8 second timeout for API calls
  * @returns {Promise}
  */
 const fetchWithTimeout = (promise, timeout = API_TIMEOUT) => {
-  const timeoutPromise = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error('API fetch timeout')), timeout)
-  )
-  return Promise.race([promise, timeoutPromise])
+  let timer
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('API fetch timeout')), timeout)
+  })
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer))
 }
 
 // Cache for series data to speed up autocomplete
@@ -39,8 +40,7 @@ let latestSetCachePromise = null
 const initializeSeriesCache = () => {
   if (seriesCachePromise) return seriesCachePromise
 
-  seriesCachePromise = sdk
-    .fetch('series')
+  seriesCachePromise = fetchWithTimeout(sdk.fetch('series'))
     .then((series) => {
       seriesCache = series
       seriesCacheTime = Date.now()
@@ -185,6 +185,7 @@ const getLatestSetCached = async () => {
 
 module.exports = {
   sdk,
+  fetchWithTimeout,
   getSeriesCached,
   getLatestSetCached,
 }

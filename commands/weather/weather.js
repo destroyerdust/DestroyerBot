@@ -12,6 +12,7 @@ const {
 } = require('discord.js')
 const logger = require('../../logger')
 const pirateWeatherApiKey = process.env.PIRATE_WEATHER_API_KEY
+const API_TIMEOUT_MS = 5000
 
 /**
  * Weather command module
@@ -90,6 +91,7 @@ module.exports = {
         location
       )}&format=json&limit=1&accept-language=en-US&email=${encodeURIComponent(contact)}`
       const geoResponse = await fetch(geoUrl, {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           // Provide a descriptive UA per Nominatim usage policy
           'User-Agent': `DestroyerBot WeatherCommand/1.0 (contact: ${contact})`,
@@ -183,7 +185,8 @@ module.exports = {
       logger.debug(`Fetching weather data: ${latNum},${lonNum} (${units})`)
 
       const weatherResponse = await fetch(
-        `https://api.pirateweather.net/forecast/${pirateWeatherApiKey}/${latNum},${lonNum}?exclude=minutely,hourly,daily,flags&units=${units}&lang=en`
+        `https://api.pirateweather.net/forecast/${pirateWeatherApiKey}/${latNum},${lonNum}?exclude=minutely,hourly,daily,flags&units=${units}&lang=en`,
+        { signal: AbortSignal.timeout(API_TIMEOUT_MS) }
       )
 
       if (!weatherResponse.ok) {

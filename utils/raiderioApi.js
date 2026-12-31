@@ -4,6 +4,7 @@ const logger = require('../logger')
 const BASE_URL = 'https://raider.io/api/v1'
 const USER_AGENT = 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)'
 const API_KEY = process.env.RAIDER_IO_API_KEY
+const API_TIMEOUT_MS = 5000
 
 /**
  * Custom error class for RaiderIO API errors
@@ -105,6 +106,7 @@ async function fetchRaiderIO(endpoint, params, logContext = {}) {
   logger.debug(`Final API URL: ${redactApiKey(apiUrl)}`)
 
   const response = await fetch(apiUrl, {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
     headers: {
       'User-Agent': USER_AGENT,
     },

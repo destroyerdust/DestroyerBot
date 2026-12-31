@@ -22,6 +22,7 @@ const ARCHIDEKT_BASE_URL = 'https://archidekt.com/api/decks'
 const USER_AGENT =
   'DestroyerBot/1.0 (+https://github.com/destroyerdust/DestroyerBot; Archidekt command)'
 const MAX_SEARCH_RESULTS = 15
+const API_TIMEOUT_MS = 5000
 
 /**
  * Safely parse JSON from a fetch response with error handling
@@ -52,20 +53,20 @@ async function fetchDeck(deckId) {
   const url = `${ARCHIDEKT_BASE_URL}/${deckId}/`
 
   const response = await fetch(url, {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
     headers: {
       'User-Agent': USER_AGENT,
       Accept: 'application/json',
     },
   })
 
-  const data = await safeParseJson(response)
-
   if (!response.ok) {
+    const data = await safeParseJson(response)
     const message = data?.detail || `Archidekt API error (${response.status})`
     throw new Error(message)
   }
 
-  return data
+  return response.json()
 }
 
 /**
