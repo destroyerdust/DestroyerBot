@@ -56,8 +56,14 @@ async function saveAndSync(guild, menu, answer) {
     const result = await syncPost(guild, menu)
     return result === 'deleted' ? `${answer} Its post was deleted, so post the menu again.` : answer
   } catch (error) {
-    const reason = explainRefusal(error, channelId)
-    if (!reason) throw error
+    let reason = explainRefusal(error, channelId)
+    if (!reason) {
+      logger.error(
+        { guildId: guild.id, menuId: menu.id, error: error.message, stack: error.stack },
+        'Error updating the post of a role menu'
+      )
+      reason = 'Something went wrong. Edit the menu again later.'
+    }
     return `${answer} The post didn't change: ${reason}`
   }
 }

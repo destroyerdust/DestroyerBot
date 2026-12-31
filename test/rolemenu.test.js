@@ -438,6 +438,17 @@ test('a dropdown toggles every picked role, and is drawn again', { skip }, async
   assert.deepEqual(redrawn.components, renderMenu(menu).components)
 })
 
+test('a refused dropdown choice is drawn again too', { skip }, async () => {
+  const menu = await createMenu({ style: 'dropdown', requiredRoleId: '7', roles: ['1', '11'] })
+  const pick = (id) => click(`rolemenu:${menu.id}`, { values: [id] })
+  const redraws = () => replies.filter(({ isEdit }) => isEdit).length
+  assert.match(await pick('1'), /^You need the/)
+  assert.equal(redraws(), 1)
+  memberRoles.set(USER, ['7'])
+  assert.equal(await pick('11'), CANT_GIVE)
+  assert.equal(redraws(), 1)
+})
+
 test('a dropdown choice does not put an older menu back on the post', { skip }, async () => {
   const menu = await createMenu({ style: 'dropdown' })
   refuse = async (call) => {
@@ -790,6 +801,19 @@ test('an edit is kept when the post cannot be changed', { skip }, async () => {
   )
   const { title, channelId } = await load(menu)
   assert.deepEqual([title, channelId], ['New', CHAT])
+})
+
+test('an edit is reported as saved when Discord fails', { skip }, async () => {
+  const menu = await posted()
+  refuse = (call) => call.startsWith('patch /channels') && 500
+  assert.equal(
+    await say('edit', { menu: menu.id, title: 'New' }),
+    "Saved New. The post didn't change: Something went wrong. Edit the menu again later."
+  )
+  assert.equal(errors.length, 1)
+  refuse = () => null
+  assert.equal(await say('edit', { menu: menu.id, title: 'New' }), 'Saved New.')
+  assert.equal((await postOf(menu)).embeds[0].title, 'New')
 })
 
 test('edit changes only the given options', { skip }, async () => {

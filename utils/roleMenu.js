@@ -111,7 +111,7 @@ async function findMenu(guildId, menuId) {
 
 /**
  * Change the member's roles
- * @returns {Promise<{content: string, redraw?: boolean}>} The answer, and whether to draw the post again
+ * @returns {Promise<{content: string, redraw?: boolean}>} The answer, and whether the post is outdated
  */
 async function applyClick(interaction, menuId, pickedIds) {
   const { guild, user } = interaction
@@ -165,11 +165,7 @@ async function applyClick(interaction, menuId, pickedIds) {
     add.length > 0 && `Added ${list(add)}.`,
     remove.length > 0 && `Removed ${list(remove)}.`,
   ]
-  return {
-    content: changes.filter(Boolean).join(' '),
-    // Discord keeps a member's last choice selected until the dropdown is drawn again
-    redraw: interaction.isStringSelectMenu(),
-  }
+  return { content: changes.filter(Boolean).join(' ') }
 }
 
 /**
@@ -209,7 +205,9 @@ async function handleClick(interaction, [menuId, roleId]) {
     flags: MessageFlags.Ephemeral,
     allowedMentions: { parse: [] },
   })
-  if (!redraw) return
+  // Discord keeps a member's last choice selected until the dropdown is drawn again
+  if (!redraw && !interaction.isStringSelectMenu()) return
+  if (!getConnectionStatus()) return
   try {
     // An admin may have changed the menu since the click read it
     const menu = await findMenu(guild.id, menuId)
