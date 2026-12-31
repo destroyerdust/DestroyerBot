@@ -74,6 +74,26 @@ Give new members and bots their roles automatically with the `/autorole` command
 
 The bot needs the Manage Roles permission, and its own role must be above every role it gives out.
 
+### Leveling
+
+Members earn XP by chatting, gain levels and roles, and see where they stand. It is off by default.
+
+**Features:**
+
+- `/rank` and `/leaderboard` show levels, XP and positions
+- 15 to 25 XP per message, at most once every 60 seconds (`/leveling xp`)
+- Channels and roles that earn no XP, up to 25 each (`/leveling exclude-channel|exclude-role`). Threads follow their channel, and bots never earn XP
+- Up to 25 reward roles (`/leveling reward-set|reward-remove`). Members keep them all or only the highest (`/leveling reward-mode`)
+- Level-up messages in the current channel, a fixed channel or not at all (`/leveling announce`), with your own text (`/leveling message`). They only ping the member who levelled up
+- `/leveling status` shows every setting and any role or channel that doesn't work
+- `/xp add|remove|set|reset` changes the XP of a member, or resets the whole server
+- Members who leave are hidden, and get their XP and reward roles back when they return
+- XP is deleted 30 days after the bot leaves a server
+
+A new reward or reward mode applies to each member at their next level-up, return or `/xp` change.
+
+The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -163,6 +183,13 @@ An automated moderation logging system that tracks message activities in Discord
 - `/log` - Configure logging (channel, event toggles, status, test)
 - `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
 - `/autorole` - Give new members roles automatically (status, toggle, add, remove, delay, restore)
+
+#### Leveling
+
+- `/rank [user]` - Show your level, XP and position, or another member's
+- `/leaderboard [page]` - Show the members with the most XP, ten per page
+- `/leveling` - Configure leveling (status, toggle, xp, announce, message, exclude-channel, exclude-role, reward-set, reward-remove, reward-mode)
+- `/xp` - Change the XP of members (add, remove, set, reset)
 
 #### Command access
 
@@ -299,7 +326,7 @@ LOG_LEVEL=debug
 
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, and logging configurations. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, and member XP. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 
