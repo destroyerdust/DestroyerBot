@@ -34,11 +34,11 @@
     "@tcgdex/sdk": "^2.9.0",
     "discord.js": "^14.27.0",
     "dotenv": "^17.4.2",
-    "mongoose": "^9.9.3",
+    "mongoose": "^9.14.2",
     "pino": "^10.3.1"
   },
   "devDependencies": {
-    "eslint": "^10.9.1",
+    "eslint": "^10.17.0",
     "globals": "^17.11.0",
     "husky": "^9.1.7",
     "pino-pretty": "^13.1.3",
