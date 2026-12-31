@@ -449,6 +449,15 @@ test('a refused dropdown choice is drawn again too', { skip }, async () => {
   assert.equal(redraws(), 1)
 })
 
+test('a dropdown choice that fails halfway is drawn again too', { skip }, async () => {
+  const menu = await createMenu({ style: 'dropdown', mode: 'one' })
+  memberRoles.set(USER, ['2'])
+  refuse = (call) => call.startsWith('put') && 500
+  assert.equal(await click(`rolemenu:${menu.id}`, { values: ['1'] }), FAILED)
+  assert.equal(replies.filter(({ isEdit }) => isEdit).length, 1)
+  assert.equal(errors.length, 1)
+})
+
 test('a dropdown choice does not put an older menu back on the post', { skip }, async () => {
   const menu = await createMenu({ style: 'dropdown' })
   refuse = async (call) => {
@@ -762,6 +771,16 @@ test('a menu is only posted when that can work', { skip }, async () => {
     call.startsWith('post /channels') && RESTJSONErrorCodes.InvalidFormBodyOrContentType
   assert.equal(await say('post', { menu: menu.id, channel: CHAT }), BAD_EMOJI)
   assert.equal((await load(menu)).messageId, null)
+})
+
+test('a menu is not posted while the bot has no Manage Roles', { skip }, async () => {
+  const menu = await createMenu()
+  guild.roles.cache.get('10').permissions = guild.roles.cache.get('1').permissions
+  assert.equal(
+    await say('post', { menu: menu.id, channel: CHAT }),
+    "I can't give out any roles, because I don't have Manage Roles."
+  )
+  assert.equal(posts.size, 0)
 })
 
 test('a failed move keeps the old post', { skip }, async () => {

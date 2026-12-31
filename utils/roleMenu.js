@@ -187,6 +187,17 @@ async function saveWithoutDeletedRoles(guild, menu) {
   }
 }
 
+async function redrawPost(interaction, menuId) {
+  const guildId = interaction.guild.id
+  try {
+    // An admin may have changed the menu since the click read it
+    const menu = await findMenu(guildId, menuId)
+    if (menu) await interaction.editReply(renderMenu(menu))
+  } catch (error) {
+    logger.warn({ guildId, menuId, error: error.message }, 'Could not redraw a role menu')
+  }
+}
+
 /**
  * Handle a click on a button or a choice in a dropdown
  * @param {import('discord.js').MessageComponentInteraction} interaction
@@ -197,23 +208,20 @@ async function handleClick(interaction, [menuId, roleId]) {
   await interaction.deferUpdate()
   const pickedIds = interaction.isStringSelectMenu() ? interaction.values : [roleId]
 
-  const { content, redraw } = await runInOrder(`role menu click ${guild.id} ${user.id}`, () =>
-    applyClick(interaction, menuId, pickedIds)
-  )
-  await interaction.followUp({
-    content,
-    flags: MessageFlags.Ephemeral,
-    allowedMentions: { parse: [] },
-  })
   // Discord keeps a member's last choice selected until the dropdown is drawn again
-  if (!redraw && !interaction.isStringSelectMenu()) return
-  if (!getConnectionStatus()) return
+  let redraw = interaction.isStringSelectMenu()
   try {
-    // An admin may have changed the menu since the click read it
-    const menu = await findMenu(guild.id, menuId)
-    if (menu) await interaction.editReply(renderMenu(menu))
-  } catch (error) {
-    logger.warn({ guildId: guild.id, menuId, error: error.message }, 'Could not redraw a role menu')
+    const answer = await runInOrder(`role menu click ${guild.id} ${user.id}`, () =>
+      applyClick(interaction, menuId, pickedIds)
+    )
+    redraw ||= answer.redraw
+    await interaction.followUp({
+      content: answer.content,
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    })
+  } finally {
+    if (redraw && getConnectionStatus()) await redrawPost(interaction, menuId)
   }
 }
 

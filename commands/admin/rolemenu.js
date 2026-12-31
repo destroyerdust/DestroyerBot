@@ -151,6 +151,9 @@ const menuSubcommands = {
     const channel = guild.channels.cache.get(id)
     if (menu.roles.length === 0) return 'Add at least one role before posting this menu.'
     if (!canOpen(interaction, menu)) return MENU_TOO_HIGH
+    if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return "I can't give out any roles, because I don't have Manage Roles."
+    }
     if (!canPostIn(guild, channel)) return cantPostIn(id)
     const wasPosted = Boolean(menu.messageId)
     try {
