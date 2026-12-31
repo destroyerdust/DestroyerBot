@@ -8,6 +8,7 @@ const {
 } = require('discord.js')
 const { getLevelingAsync, updateLevelingAsync } = require('../../utils/guildSettings')
 const { getRoleProblem } = require('../../utils/autorole')
+const { MAX_LEVEL } = require('../../utils/levelCurve')
 const { runInOrder } = require('../../utils/runInOrder')
 const { UNAVAILABLE, getChannelProblem } = require('../../utils/leveling')
 const logger = require('../../logger')
@@ -125,6 +126,12 @@ const subcommands = {
       ? 'Members keep all their reward roles.'
       : 'Members keep only their highest reward role.'
   },
+
+  async 'max-level'({ guild, options }) {
+    const maxLevel = options.getInteger('level')
+    await updateLevelingAsync(guild.id, { maxLevel })
+    return `The maximum level managers can give is ${maxLevel}.`
+  },
 }
 
 async function changeExclusions(guild, options, settings, { field, target, existing, plural }) {
@@ -192,6 +199,7 @@ function buildStatus(guild, settings) {
         value: settings.rewardMode === 'keepAll' ? 'Keep all' : 'Highest only',
         inline: true,
       },
+      { name: 'Maximum level', value: String(settings.maxLevel), inline: true },
       {
         name: 'Excluded channels',
         value: listExclusions(settings.excludedChannelIds, '#', guild.channels.cache),
@@ -331,6 +339,19 @@ module.exports = {
               { name: 'keep all', value: 'keepAll' },
               { name: 'highest only', value: 'highestOnly' }
             )
+        )
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('max-level')
+        .setDescription('Set the maximum level managers can give')
+        .addIntegerOption((option) =>
+          option
+            .setName('level')
+            .setDescription('The level. Members can still pass it by chatting')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(MAX_LEVEL)
         )
     ),
 

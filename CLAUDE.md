@@ -128,7 +128,8 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     excludedChannelIds: [channelIds],
     excludedRoleIds: [roleIds],
     rewards: [{ level: Number, roleId: String }],
-    rewardMode: 'keepAll' | 'highestOnly'
+    rewardMode: 'keepAll' | 'highestOnly',
+    maxLevel: Number
   },
   timestamps: { createdAt, updatedAt }
 }
@@ -320,6 +321,7 @@ Optional (feature-specific):
 - A failing job is retried 3 times, then marked `failed` and logged
 - A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
 - Nothing runs while MongoDB is down. Due jobs run once it is back
+- Jobs of a server that Discord marks as unavailable wait until it is back, without using up retries
 
 ### Buttons, Dropdowns and Forms
 
@@ -348,10 +350,12 @@ Optional (feature-specific):
 
 ### Leveling
 
-- Logic in `utils/leveling.js`, commands in `commands/admin/leveling.js`, `commands/admin/xp.js`, `commands/utility/rank.js` and `commands/utility/leaderboard.js`
+- Logic in `utils/leveling.js`, level formula and limits in `utils/levelCurve.js`, commands in `commands/admin/leveling.js`, `commands/admin/xp.js`, `commands/utility/rank.js` and `commands/utility/leaderboard.js`
 - Member XP is only in MongoDB (`models/MemberLevel.js`), without a JSON backup. The level is calculated from the XP, not stored
 - Unlike the other settings, reads and writes throw while MongoDB is down, so commands can say so. Commands use `getLevelingAsync`, and messages use `getCachedLevelingAsync`, which is up to 30 seconds old
-- Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time
+- Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time. `changeLevel` sends the new XP for every possible level, and the update uses the one for the member's current level
+- `maxLevel` limits only level changes by managers. Members can pass it by chatting or through an XP change
+- The web panel (`DestroyerBot-web`) changes XP directly in MongoDB, then stores a `leveling-rewards` job with `guildId`, `runAt`, `status: 'pending'` and `data: { userId, wasLowered }`. The bot updates the reward roles. Keep these names the same in both repos
 - Give and remove reward roles one ID at a time, after autorole in the same listener. discord.js sends the full role list for arrays, which can undo a role that was just given
 - `updateRewardRoles` runs one update at a time per member, with the roles read from Discord and the XP from MongoDB. The discord.js cache misses role changes that Discord has not reported back yet
 - `runInOrder` (`utils/runInOrder.js`) queues work that must not overlap: saves of one member, their reward roles, and the settings and `/leveling` commands of one server

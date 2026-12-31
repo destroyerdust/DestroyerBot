@@ -53,12 +53,15 @@ function findJobs(filter) {
 /**
  * Claim the next due job in one atomic update, so two checks can't run the same job.
  * An expired claim counts as due, because the process that held it stopped.
+ * During a Discord outage the jobs of a server wait, so they don't use up their retries.
  */
-function claimDueJob() {
+function claimDueJob(client) {
   const now = Date.now()
+  const unavailable = client.guilds.cache.filter(({ available }) => !available)
   return ScheduledJob.findOneAndUpdate(
     {
       type: { $in: [...handlers.keys()] },
+      guildId: { $nin: [...unavailable.keys()] },
       status: { $in: ['pending', 'running'] },
       runAt: { $lte: new Date(now) },
     },
@@ -97,7 +100,7 @@ async function runDueJobs(client) {
     if (!getConnectionStatus()) await connectToDatabase()
     if (!getConnectionStatus()) return
     let job
-    while ((job = await claimDueJob())) await runJob(job, client)
+    while ((job = await claimDueJob(client))) await runJob(job, client)
   } catch (error) {
     logger.warn({ error: error.message }, 'Could not check for scheduled jobs')
   }

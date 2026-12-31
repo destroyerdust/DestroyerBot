@@ -273,7 +273,6 @@ async function handleGuildRemoved(guildId) {
 registerJobHandler(JOB_TYPE, async (job, client) => {
   const guild = client.guilds.cache.get(job.guildId)
   if (!guild) return
-  if (!guild.available) throw new Error('The server is unavailable')
 
   const settings = await getAutoroleAsync(job.guildId)
   if (!settings.enabled) return

@@ -25,6 +25,7 @@ fs.writeFileSync = (path, data, ...rest) => {
   else writeFileSync(path, data, ...rest)
 }
 
+const { Collection } = require('discord.js')
 const mongoose = require('mongoose')
 const { connectToDatabase } = require('../utils/database')
 const { cancelJobs, registerJobHandler, runDueJobs, scheduleJob } = require('../utils/scheduler')
@@ -36,6 +37,7 @@ const ScheduledJob = require('../models/ScheduledJob')
 const MINUTE = 60 * 1000
 const fromNow = (ms) => new Date(Date.now() + ms)
 const job = (extra) => ({ type: 'test', guildId: '1', runAt: fromNow(-MINUTE), ...extra })
+let client
 let runs
 let handler
 
@@ -47,6 +49,7 @@ after(async () => {
   await mongoose.disconnect()
 })
 beforeEach(async () => {
+  client = { guilds: { cache: new Collection([['1', { id: '1', available: true }]]) } }
   errors = []
   runs = []
   handler = noop
@@ -62,15 +65,26 @@ test('missed jobs run in order, and later ones wait', { skip }, async () => {
   await scheduleJob(job({ runAt: fromNow(-60 * MINUTE), data: { n: 1 } }))
   await scheduleJob(job({ runAt: fromNow(MINUTE), data: { n: 3 } }))
   await scheduleJob(job({ runAt: undefined, status: 'waiting', data: { n: 4 } }))
-  await runDueJobs()
+  await runDueJobs(client)
   assert.deepEqual(runs, [1, 2])
   assert.equal(await ScheduledJob.countDocuments(), 2)
+})
+
+test('jobs of an unavailable server wait without using up retries', { skip }, async () => {
+  await scheduleJob(job({ data: { n: 1 } }))
+  await scheduleJob(job({ guildId: '2', data: { n: 2 } }))
+  client.guilds.cache.get('1').available = false
+  for (let i = 0; i < 5; i++) await runDueJobs(client)
+  assert.deepEqual(runs, [2])
+  client.guilds.cache.get('1').available = true
+  await runDueJobs(client)
+  assert.deepEqual([runs, await ScheduledJob.countDocuments()], [[2, 1], 0])
 })
 
 test('checks that run at the same time never run a job twice', { skip }, async () => {
   const numbers = Array.from({ length: 50 }, (_, n) => n)
   await Promise.all(numbers.map((n) => scheduleJob(job({ data: { n } }))))
-  await Promise.all(Array.from({ length: 8 }, () => runDueJobs()))
+  await Promise.all(Array.from({ length: 8 }, () => runDueJobs(client)))
   assert.deepEqual(
     runs.sort((a, b) => a - b),
     numbers
@@ -83,7 +97,7 @@ test('a failing job is retried 3 times, then marked failed and logged', { skip }
   }
   await scheduleJob(job({ data: { n: 1 } }))
   for (let check = 0; check < 6; check++) {
-    await runDueJobs()
+    await runDueJobs(client)
     await ScheduledJob.updateMany({ status: 'pending' }, { runAt: fromNow(-1) })
   }
   assert.equal(runs.length, 4)
@@ -93,10 +107,10 @@ test('a failing job is retried 3 times, then marked failed and logged', { skip }
 
 test('a job cut off by a crash runs again once its claim expires', { skip }, async () => {
   await scheduleJob(job({ status: 'running', attempts: 1, runAt: fromNow(MINUTE), data: { n: 1 } }))
-  await runDueJobs()
+  await runDueJobs(client)
   assert.deepEqual(runs, [])
   await ScheduledJob.updateMany({}, { runAt: fromNow(-1) })
-  await runDueJobs()
+  await runDueJobs(client)
   assert.deepEqual(runs, [1])
   assert.equal(await ScheduledJob.countDocuments(), 0)
 })
@@ -105,7 +119,7 @@ test('cancelled jobs and jobs without a handler do not run', { skip }, async () 
   await scheduleJob(job({ data: { userId: 'a' } }))
   await scheduleJob(job({ type: 'other' }))
   assert.equal(await cancelJobs({ type: 'test', guildId: '1', 'data.userId': 'a' }), 1)
-  await runDueJobs()
+  await runDueJobs(client)
   assert.deepEqual(runs, [])
   assert.equal(await ScheduledJob.countDocuments(), 1)
 })
