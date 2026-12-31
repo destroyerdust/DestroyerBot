@@ -38,9 +38,29 @@ const mongoose = require('mongoose')
 const { connectToDatabase } = require('../utils/database')
 const { getLevelingAsync, updateLevelingAsync } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
+const MemberLevel = require('../models/MemberLevel')
+const { Client, MessageType, Partials, PermissionFlagsBits: Flags } = require('discord.js')
+const eventFiles = [
+  'guildMemberAdd',
+  'guildMemberAddAutorole',
+  'guildMemberUpdate',
+  'guildMemberRemove',
+  'guildCreate',
+  'guildDelete',
+  'interactionCreate',
+  'messageCreate',
+  'messageCreateLeveling',
+].map((file) => require(`../events/${file}`))
 
-const GUILD = '100'
+const BOT = '200'
+const OWNER = '201'
+const ADMIN = '202'
+const USER = '300'
+const CHAT = '500'
+const LEVELS = '501'
+const THREAD = '502'
 const DEFAULTS = {
   enabled: false,
   xpMin: 15,
@@ -62,12 +82,154 @@ after(async () => {
   if (!skip) await mongoose.connection.dropDatabase()
   await mongoose.disconnect()
 })
+
+// The settings cache outlives a test, so every test uses a new server
+let GUILD = '1000'
+let client
+let guild
+let running
+let posts
+let discordRoles
+let gateway
+
+const role = (id, position, extra = {}) => ({
+  id,
+  name: `role ${id}`,
+  position,
+  permissions: '0',
+  managed: false,
+  ...extra,
+})
+const memberData = (id, roles = [], extra = {}) => ({
+  user: { id, username: extra.username ?? `user${id}`, bot: extra.bot ?? false },
+  roles,
+  joined_at: new Date().toISOString(),
+  pending: extra.pending ?? false,
+})
+const guildData = (id) => ({
+  id,
+  name: 'Test server',
+  owner_id: OWNER,
+  member_count: 4,
+  shardId: 0,
+  channels: [
+    { id: CHAT, type: 0, name: 'chat', permission_overwrites: [] },
+    { id: LEVELS, type: 0, name: 'levels', permission_overwrites: [] },
+  ],
+  threads: [{ id: THREAD, type: 11, name: 'thread', parent_id: CHAT, thread_metadata: {} }],
+  roles: [
+    role(id, 0, {
+      permissions: String(Flags.ViewChannel | Flags.SendMessages | Flags.SendMessagesInThreads),
+    }),
+    role('1', 1),
+    role('2', 2),
+    role('3', 3),
+    role('4', 4, { managed: true }),
+    role('6', 6),
+    role('10', 10, { permissions: String(Flags.ManageRoles) }),
+    role('11', 11),
+  ],
+  members: [
+    memberData(BOT, ['10'], { bot: true }),
+    memberData(OWNER),
+    memberData(ADMIN, ['6']),
+    memberData(USER),
+  ],
+})
+
+// Discord's side: which roles everyone has, and what was posted
+function answerRequests() {
+  const change = (userId, roles) => {
+    discordRoles.set(userId, roles)
+    if (gateway) guild.members.cache.get(userId)?._patch({ roles })
+    return { roles }
+  }
+  const has = (userId) =>
+    discordRoles.get(userId) ?? [...(guild.members.cache.get(userId)?._roles ?? [])]
+  const parts = (route) => route.split('/').slice(4)
+  client.rest.put = async (route) => {
+    const [userId, , roleId] = parts(route)
+    change(userId, [...new Set([...has(userId), roleId])])
+  }
+  client.rest.delete = async (route) => {
+    const [userId, , roleId] = parts(route)
+    change(
+      userId,
+      has(userId).filter((id) => id !== roleId)
+    )
+  }
+  client.rest.patch = async (route, { body }) =>
+    change(
+      parts(route)[0],
+      body.roles.filter((id) => id !== GUILD)
+    )
+  client.rest.post = async (route, { body }) => {
+    const channelId = route.split('/')[2]
+    posts.push({ channelId, content: body.content, allowed_mentions: body.allowed_mentions })
+    return { id: nextId(), channel_id: channelId, author: { id: BOT }, content: body.content }
+  }
+}
+
+let lastId = 9000
+const nextId = () => String(++lastId)
+
 beforeEach(async () => {
+  GUILD = String(Number(GUILD) + 1)
   warnings = []
   errors = []
   backup = '{}'
-  if (!skip) await GuildSettings.deleteMany()
+  running = []
+  posts = []
+  discordRoles = new Map()
+  gateway = true
+  client = new Client({ intents: [], partials: [Partials.GuildMember] })
+  client.user = { id: BOT }
+  guild = client.guilds._add(guildData(GUILD))
+  answerRequests()
+  for (const event of eventFiles) {
+    client.on(event.name, (...args) => running.push(event.execute(...args)))
+  }
+  if (!skip) await Promise.all([GuildSettings.deleteMany(), MemberLevel.deleteMany()])
 })
+
+async function settled() {
+  while (running.length > 0) await Promise.all(running.splice(0))
+}
+function receive({ userId = USER, channelId = CHAT, ...extra } = {}) {
+  const member = guild.members.cache.get(userId)
+  client.actions.MessageCreate.handle({
+    id: nextId(),
+    type: MessageType.Default,
+    channel_id: channelId,
+    guild_id: GUILD,
+    content: 'hello',
+    author: { id: userId, username: member?.user.username ?? 'someone', bot: member?.user.bot },
+    member: { roles: [...(member?._roles ?? [])], joined_at: new Date().toISOString() },
+    ...extra,
+  })
+}
+async function say(message) {
+  receive(message)
+  await settled()
+}
+const turnOn = (changes) => updateLevelingAsync(GUILD, { enabled: true, ...changes })
+// Every message earns this much
+const earn = (xp, changes) => turnOn({ xpMin: xp, xpMax: xp, cooldownSeconds: 0, ...changes })
+const stored = (userId = USER) => MemberLevel.findOne({ guildId: GUILD, userId })
+const xpOf = async (userId) => (await stored(userId))?.xp ?? null
+const giveXp = (xp, userId = USER, extra = {}) =>
+  MemberLevel.create({ guildId: GUILD, userId, xp, ...extra })
+const rolesOf = (userId = USER) => (discordRoles.get(userId) ?? []).toSorted()
+const giveRoles = (roles, userId = USER) => guild.members.cache.get(userId)._patch({ roles })
+const levelUps = () => posts.map(({ channelId, content }) => [channelId, content])
+async function whileMongoIsDown(run) {
+  Object.defineProperty(mongoose.connection, 'readyState', { get: () => 0, configurable: true })
+  try {
+    return await run()
+  } finally {
+    delete mongoose.connection.readyState
+  }
+}
 
 // What the web panel does: it writes to MongoDB only
 const changeInPanel = (changes) =>
@@ -128,4 +290,288 @@ test('leveling settings survive the migration from JSON', { skip }, async () => 
   backup = JSON.stringify({ [GUILD]: { leveling } })
   await runMigration()
   assert.deepEqual(await getLevelingAsync(GUILD), leveling)
+})
+
+test('the level curve is exact at each boundary', () => {
+  for (const [xp, level, into, needed] of [
+    [0, 0, 0, 100],
+    [99, 0, 99, 100],
+    [100, 1, 0, 155],
+    [254, 1, 154, 155],
+    [255, 2, 0, 220],
+    [474, 2, 219, 220],
+    [475, 3, 0, 295],
+    [769, 3, 294, 295],
+    [770, 4, 0, 380],
+    [1149, 4, 379, 380],
+    [1150, 5, 0, 475],
+    [1624, 5, 474, 475],
+    [1625, 6, 0, 580],
+  ]) {
+    assert.deepEqual(getLevelProgress(xp), { level, into, needed }, `${xp} XP`)
+  }
+})
+
+test('no XP is recorded while leveling is off', { skip }, async () => {
+  await say()
+  await turnOn({ enabled: false })
+  await say()
+  assert.equal(await MemberLevel.countDocuments(), 0)
+})
+
+test('a message earns a random 15 to 25 XP, without a log channel', { skip }, async (t) => {
+  await turnOn()
+  const random = t.mock.method(Math, 'random', () => 0)
+  await say()
+  random.mock.mockImplementation(() => 0.9999)
+  await say({ userId: ADMIN })
+  assert.deepEqual([await xpOf(USER), await xpOf(ADMIN)], [15, 25])
+  assert.equal((await stored()).inGuild, true)
+})
+
+test('the cooldown decides when the next message counts', { skip }, async () => {
+  const lastXpWas = (secondsAgo) =>
+    MemberLevel.updateOne({}, { lastXpAt: new Date(Date.now() - secondsAgo * 1000) })
+  await earn(10, { cooldownSeconds: 60 })
+  await say()
+  await say()
+  assert.equal(await xpOf(), 10)
+  await lastXpWas(58)
+  await say()
+  assert.equal(await xpOf(), 10)
+  await lastXpWas(60)
+  await say()
+  assert.equal(await xpOf(), 20)
+  await say()
+  assert.equal(await xpOf(), 20)
+})
+
+test('messages that arrive together can not skip the cooldown', { skip }, async () => {
+  await earn(10, { cooldownSeconds: 60 })
+  for (let i = 0; i < 20; i++) receive()
+  await settled()
+  assert.deepEqual([await MemberLevel.countDocuments(), await xpOf(), errors], [1, 10, []])
+})
+
+test('messages that arrive together lose no XP and level up once', { skip }, async () => {
+  await earn(10)
+  for (let i = 0; i < 24; i++) receive()
+  await settled()
+  assert.deepEqual([await MemberLevel.countDocuments(), await xpOf(), errors], [1, 240, []])
+  assert.deepEqual(levelUps(), [[CHAT, `<@${USER}> reached level 1!`]])
+})
+
+test('XP stops at one billion', { skip }, async () => {
+  await earn(1000)
+  await giveXp(999_999_500)
+  await say()
+  assert.equal(await xpOf(), 1_000_000_000)
+})
+
+test('bots, webhooks, system messages and DMs earn nothing', { skip }, async () => {
+  await earn(10)
+  guild.members._add(memberData('301', [], { bot: true }))
+  await say({ userId: '301' })
+  await say({ webhook_id: '77' })
+  await say({ type: MessageType.UserJoin })
+  client.channels._add({ id: '600', type: 1, recipients: [{ id: USER, username: 'user300' }] })
+  await say({ channelId: '600', guild_id: undefined, member: undefined })
+  assert.equal(await MemberLevel.countDocuments(), 0)
+  await say({ type: MessageType.Reply })
+  assert.equal(await xpOf(), 10)
+})
+
+test('excluded roles, excluded channels and their threads earn nothing', { skip }, async () => {
+  await earn(10, { excludedChannelIds: [CHAT], excludedRoleIds: ['6'] })
+  await say()
+  await say({ channelId: THREAD })
+  await say({ channelId: LEVELS, userId: ADMIN })
+  assert.equal(await MemberLevel.countDocuments(), 0)
+  await say({ channelId: LEVELS })
+  await updateLevelingAsync(GUILD, { excludedChannelIds: [] })
+  await say({ channelId: THREAD })
+  assert.equal(await xpOf(), 20)
+})
+
+test('nothing is awarded while MongoDB is down', async () => {
+  if (!skip) await earn(10)
+  await whileMongoIsDown(say)
+  assert.deepEqual(errors, [])
+  if (!skip) assert.equal(await MemberLevel.countDocuments(), 0)
+})
+
+test('a change in the web panel counts for messages after 30 seconds', { skip }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  await earn(10)
+  await say()
+  await changeInPanel({ enabled: false })
+  await say()
+  assert.equal(await xpOf(), 20)
+  t.mock.timers.tick(30_000)
+  await say()
+  assert.equal(await xpOf(), 20)
+})
+
+test('the level-up message pings only the member and is filled in once', { skip }, async () => {
+  guild.members._add(memberData('302', [], { username: '{guild} $& {level}' }))
+  await earn(100, { message: '@everyone {username} {user} {guild} {level} {level} {other}' })
+  await say({ userId: '302' })
+  assert.deepEqual(posts, [
+    {
+      channelId: CHAT,
+      content: '@everyone {guild} $& {level} <@302> Test server 1 1 {other}',
+      allowed_mentions: { users: ['302'] },
+    },
+  ])
+})
+
+test('a level-up message is cut to 2000 characters', { skip }, async () => {
+  await earn(100, { message: `${'x'.repeat(1993)}{guild}` })
+  await say()
+  assert.equal(posts[0].content, `${'x'.repeat(1993)}Test se`)
+})
+
+test('level-up messages follow the chosen mode', { skip }, async () => {
+  await earn(100, { announceMode: 'fixed', announceChannelId: LEVELS, message: '{level}' })
+  await say()
+  await updateLevelingAsync(GUILD, { announceMode: 'off' })
+  await say({ userId: ADMIN })
+  await updateLevelingAsync(GUILD, { announceMode: 'current' })
+  await say({ userId: OWNER, channelId: THREAD })
+  assert.deepEqual(levelUps(), [
+    [LEVELS, '1'],
+    [THREAD, '1'],
+  ])
+  assert.equal(await xpOf(ADMIN), 100)
+})
+
+test('a level-up message that can not be posted is skipped with a warning', { skip }, async () => {
+  const deny = (channelId, flag) =>
+    guild.channels.cache.get(channelId).permissionOverwrites.cache.clear() ??
+    guild.channels.cache
+      .get(channelId)
+      ._patch({ permission_overwrites: [{ id: GUILD, type: 0, allow: '0', deny: String(flag) }] })
+  const levelUp = async (announceChannelId, userId, channelId) => {
+    warnings = []
+    await updateLevelingAsync(GUILD, {
+      announceMode: announceChannelId ? 'fixed' : 'current',
+      announceChannelId,
+    })
+    await say({ userId, channelId })
+    assert.deepEqual([levelUps(), warnings.length, await xpOf(userId)], [[], 1, 100])
+  }
+  await earn(100)
+  await levelUp('999', USER)
+  // A channel the bot knows from another server
+  const other = client.guilds._add({ ...guildData('50'), threads: [], channels: [] })
+  client.channels._add({ id: '700', type: 0, name: 'other', permission_overwrites: [] }, other)
+  await levelUp('700', '303')
+  deny(LEVELS, Flags.ViewChannel)
+  await levelUp(LEVELS, '304')
+  deny(LEVELS, Flags.SendMessages)
+  await levelUp(LEVELS, '305')
+  deny(CHAT, Flags.SendMessagesInThreads)
+  await levelUp(null, '306', THREAD)
+  assert.deepEqual(errors, [])
+})
+
+const REWARDS = [
+  { level: 1, roleId: '1' },
+  { level: 2, roleId: '2' },
+  { level: 4, roleId: '3' },
+  { level: 5, roleId: '6' },
+]
+
+test('crossing several levels gives every reward due and one message', { skip }, async () => {
+  await earn(1000, { rewards: REWARDS })
+  await say()
+  assert.deepEqual(rolesOf(), ['1', '2', '3'])
+  assert.deepEqual(levelUps(), [[CHAT, `<@${USER}> reached level 4!`]])
+})
+
+test('highest only keeps the newest reward and removes the earlier ones', { skip }, async () => {
+  giveRoles(['11'])
+  await earn(255, { rewards: REWARDS, rewardMode: 'highestOnly' })
+  await say()
+  assert.deepEqual(rolesOf(), ['11', '2'])
+  await say()
+  await say()
+  await say()
+  assert.deepEqual(rolesOf(), ['11', '3'])
+})
+
+test('a message that does not reach a new level changes no roles', { skip }, async () => {
+  await earn(10, { rewards: REWARDS })
+  await giveXp(110)
+  await say()
+  assert.deepEqual([rolesOf(), posts], [[], []])
+})
+
+test('a level-up keeps a higher reward role that was given by hand', { skip }, async () => {
+  giveRoles(['6'])
+  await earn(255, { rewards: REWARDS, rewardMode: 'highestOnly' })
+  await say()
+  assert.deepEqual(rolesOf(), ['2', '6'])
+})
+
+test('a role linked to two levels stays when it is the highest reward', { skip }, async () => {
+  giveRoles(['1', '2'])
+  await giveXp(400)
+  const rewards = [...REWARDS.slice(0, 2), { level: 3, roleId: '1' }]
+  await earn(100, { rewards, rewardMode: 'highestOnly' })
+  const removed = []
+  const remove = client.rest.delete
+  client.rest.delete = async (route) => removed.push(route) && remove(route)
+  await say()
+  assert.deepEqual([rolesOf(), removed], [['1'], [`/guilds/${GUILD}/members/${USER}/roles/2`]])
+})
+
+test(
+  'rewards the bot can not give are skipped before the highest is chosen',
+  { skip },
+  async () => {
+    const rewards = [
+      { level: 1, roleId: '1' },
+      { level: 2, roleId: '4' },
+      { level: 3, roleId: '11' },
+      { level: 4, roleId: '999' },
+    ]
+    await earn(1000, { rewards, rewardMode: 'highestOnly' })
+    await say()
+    assert.deepEqual([rolesOf(), warnings.length, posts.length], [['1'], 3, 1])
+  }
+)
+
+test('without Manage Roles no role is given and a warning is logged', { skip }, async () => {
+  guild.roles.cache.get('10').permissions = guild.roles.cache.get('1').permissions
+  await earn(1000, { rewards: REWARDS })
+  await say()
+  assert.deepEqual([rolesOf(), warnings.length, posts.length], [[], 1, 1])
+})
+
+test('a failed role and a failed message do not stop each other or the XP', { skip }, async () => {
+  const { put, post } = client.rest
+  const fail = async () => {
+    throw new Error('Discord said no')
+  }
+  await earn(255, { rewards: REWARDS })
+  client.rest.put = async (route) => (route.endsWith('/1') ? fail() : put(route))
+  await say()
+  assert.deepEqual([rolesOf(), posts.length, await xpOf()], [['2'], 1, 255])
+  client.rest.put = put
+  client.rest.post = fail
+  await say({ userId: ADMIN })
+  client.rest.post = post
+  assert.deepEqual([rolesOf(ADMIN), posts.length, await xpOf(ADMIN)], [['1', '2', '6'], 1, 255])
+  assert.equal(warnings.length, 2)
+})
+
+test('the leaderboard and the one document per member have an index', { skip }, async () => {
+  await MemberLevel.init()
+  const indexes = await MemberLevel.collection.indexes()
+  const key = ({ key, unique }) => [Object.entries(key).flat().join(' '), unique ?? false]
+  assert.deepEqual(indexes.slice(1).map(key).sort(), [
+    ['guildId 1 inGuild 1 xp -1 userId 1', false],
+    ['guildId 1 userId 1', true],
+  ])
 })
