@@ -11,6 +11,7 @@ const { getCachedLevelingAsync } = require('./guildSettings')
 
 const MAX_XP = 1_000_000_000
 const MAX_MESSAGE_LENGTH = 2000
+const MEMBERS_PER_REQUEST = 100 // Discord's limit
 
 /**
  * Split an XP total into a level and the progress to the next one
@@ -189,4 +190,112 @@ async function handleMessage(message) {
   ])
 }
 
-module.exports = { getLevelProgress, handleMessage }
+/**
+ * Show a returning member again, and give back the reward roles they had earned.
+ * A member in rules screening gets the roles later, from handleUpdate
+ * @param {import('discord.js').GuildMember} member
+ */
+async function handleJoin(member) {
+  if (!getConnectionStatus()) return
+  const guildId = member.guild.id
+  const stored = await MemberLevel.findOneAndUpdate(
+    { guildId, userId: member.id },
+    { $set: { inGuild: true } }
+  )
+  if (!stored || member.pending) return
+
+  const settings = await getCachedLevelingAsync(guildId)
+  if (settings.enabled) await updateRewardRoles(member, getLevelProgress(stored.xp).level, settings)
+}
+
+/**
+ * Continue once a member accepts the server rules
+ * @param {import('discord.js').GuildMember|import('discord.js').PartialGuildMember} oldMember
+ * @param {import('discord.js').GuildMember} newMember
+ */
+async function handleUpdate(oldMember, newMember) {
+  if (oldMember.pending && !newMember.pending) await handleJoin(newMember)
+}
+
+/**
+ * Hide a member who left. Their XP is kept
+ * @param {import('discord.js').GuildMember|import('discord.js').PartialGuildMember} member
+ */
+async function handleLeave(member) {
+  if (!getConnectionStatus()) return
+  await MemberLevel.updateOne(
+    { guildId: member.guild.id, userId: member.id },
+    { $set: { inGuild: false } }
+  )
+}
+
+/**
+ * Ask Discord for members. The ones who are not in the server are missing from the result
+ * @param {import('discord.js').Guild} guild
+ * @param {string[]} userIds
+ * @returns {Promise<Map<string, import('discord.js').GuildMember>>}
+ * @throws If Discord doesn't answer
+ */
+async function fetchMembers(guild, userIds) {
+  const members = new Map()
+  for (let i = 0; i < userIds.length; i += MEMBERS_PER_REQUEST) {
+    const user = userIds.slice(i, i + MEMBERS_PER_REQUEST)
+    for (const [id, member] of await guild.members.fetch({ user })) members.set(id, member)
+  }
+  return members
+}
+
+/**
+ * Catch up on members of a server who left or returned while the bot was away
+ * @param {import('discord.js').Guild} guild
+ */
+async function checkMembers(guild) {
+  const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild').lean()
+  const members = await fetchMembers(
+    guild,
+    stored.map(({ userId }) => userId)
+  )
+  const left = stored.filter(({ userId, inGuild }) => inGuild && !members.has(userId))
+  await MemberLevel.updateMany(
+    { guildId: guild.id, userId: { $in: left.map(({ userId }) => userId) } },
+    { $set: { inGuild: false } }
+  )
+  for (const { userId, inGuild } of stored) {
+    if (!inGuild && members.has(userId)) await handleJoin(members.get(userId))
+  }
+}
+
+/**
+ * Catch up on a server the bot was added to, if it was there before
+ * @param {import('discord.js').Guild} guild
+ */
+async function handleGuildJoined(guild) {
+  if (!getConnectionStatus()) return
+  await checkMembers(guild)
+}
+
+/**
+ * Catch up on everything that happened while the bot was offline
+ * @param {import('discord.js').Client} client
+ */
+async function catchUp(client) {
+  if (!getConnectionStatus()) return
+  for (const guildId of await MemberLevel.distinct('guildId')) {
+    const guild = client.guilds.cache.get(guildId)
+    try {
+      if (guild?.available) await checkMembers(guild)
+    } catch (error) {
+      logger.warn({ guildId, error: error.message }, 'Could not catch up on leveling')
+    }
+  }
+}
+
+module.exports = {
+  getLevelProgress,
+  handleMessage,
+  handleJoin,
+  handleUpdate,
+  handleLeave,
+  handleGuildJoined,
+  catchUp,
+}

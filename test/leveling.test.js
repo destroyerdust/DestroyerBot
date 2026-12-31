@@ -36,9 +36,13 @@ fs.writeFileSync = (path, data, ...rest) => {
 
 const mongoose = require('mongoose')
 const { connectToDatabase } = require('../utils/database')
-const { getLevelingAsync, updateLevelingAsync } = require('../utils/guildSettings')
+const {
+  getLevelingAsync,
+  updateAutoroleAsync,
+  updateLevelingAsync,
+} = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
-const { getLevelProgress } = require('../utils/leveling')
+const { catchUp, getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
 const { Client, MessageType, Partials, PermissionFlagsBits: Flags } = require('discord.js')
@@ -91,6 +95,8 @@ let running
 let posts
 let discordRoles
 let gateway
+let inDiscord
+let chunkRequests
 
 const role = (id, position, extra = {}) => ({
   id,
@@ -163,6 +169,24 @@ function answerRequests() {
       parts(route)[0],
       body.roles.filter((id) => id !== GUILD)
     )
+  // Discord answers a request for members with the ones that are in the server
+  const send = ({ d }) => {
+    chunkRequests.push(d.user_ids.length)
+    setImmediate(() =>
+      client.ws.handlePacket({
+        t: 'GUILD_MEMBERS_CHUNK',
+        d: {
+          guild_id: d.guild_id,
+          nonce: d.nonce,
+          members: d.user_ids.filter((id) => inDiscord.has(id)).map((id) => memberData(id)),
+          not_found: d.user_ids.filter((id) => !inDiscord.has(id)),
+          chunk_index: 0,
+          chunk_count: 1,
+        },
+      })
+    )
+  }
+  client.ws.shards.set(0, { id: 0, send })
   client.rest.post = async (route, { body }) => {
     const channelId = route.split('/')[2]
     posts.push({ channelId, content: body.content, allowed_mentions: body.allowed_mentions })
@@ -182,6 +206,8 @@ beforeEach(async () => {
   posts = []
   discordRoles = new Map()
   gateway = true
+  inDiscord = new Set([BOT, OWNER, ADMIN, USER])
+  chunkRequests = []
   client = new Client({ intents: [], partials: [Partials.GuildMember] })
   client.user = { id: BOT }
   guild = client.guilds._add(guildData(GUILD))
@@ -189,7 +215,9 @@ beforeEach(async () => {
   for (const event of eventFiles) {
     client.on(event.name, (...args) => running.push(event.execute(...args)))
   }
-  if (!skip) await Promise.all([GuildSettings.deleteMany(), MemberLevel.deleteMany()])
+  if (!skip) {
+    await Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany()))
+  }
 })
 
 async function settled() {
@@ -221,6 +249,21 @@ const giveXp = (xp, userId = USER, extra = {}) =>
   MemberLevel.create({ guildId: GUILD, userId, xp, ...extra })
 const rolesOf = (userId = USER) => (discordRoles.get(userId) ?? []).toSorted()
 const giveRoles = (roles, userId = USER) => guild.members.cache.get(userId)._patch({ roles })
+async function leave(userId = USER) {
+  client.actions.GuildMemberRemove.handle({ guild_id: GUILD, user: { id: userId } }, { status: 0 })
+  await settled()
+}
+async function join(extra) {
+  discordRoles.delete(USER)
+  const member = guild.members._add(memberData(USER, [], extra))
+  client.emit('guildMemberAdd', member)
+  await settled()
+}
+async function acceptRules() {
+  client.actions.GuildMemberUpdate.handle({ guild_id: GUILD, ...memberData(USER) }, { status: 0 })
+  await settled()
+}
+const inGuild = async (userId) => (await stored(userId)).inGuild
 const levelUps = () => posts.map(({ channelId, content }) => [channelId, content])
 async function whileMongoIsDown(run) {
   Object.defineProperty(mongoose.connection, 'readyState', { get: () => 0, configurable: true })
@@ -574,4 +617,157 @@ test('the leaderboard and the one document per member have an index', { skip }, 
     ['guildId 1 inGuild 1 xp -1 userId 1', false],
     ['guildId 1 userId 1', true],
   ])
+})
+
+test('a member who leaves is hidden, and gets XP and roles back on return', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  await leave()
+  assert.equal(await inGuild(), false)
+  await join()
+  assert.deepEqual([await inGuild(), await xpOf(), rolesOf()], [true, 300, ['1', '2']])
+  assert.deepEqual(posts, [], 'a return is not a level-up')
+})
+
+test('highest only restores just the highest reward', { skip }, async () => {
+  await turnOn({ rewards: REWARDS, rewardMode: 'highestOnly' })
+  await giveXp(300)
+  await join()
+  assert.deepEqual(rolesOf(), ['2'])
+})
+
+test('leaving and returning count while leveling is off, without roles', { skip }, async () => {
+  await turnOn({ enabled: false, rewards: REWARDS })
+  await giveXp(300)
+  await leave()
+  assert.equal(await inGuild(), false)
+  await join()
+  assert.deepEqual([await inGuild(), rolesOf()], [true, []])
+})
+
+test('members without XP are not stored when they join or leave', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await join()
+  await leave()
+  assert.equal(await MemberLevel.countDocuments(), 0)
+})
+
+test('a member in rules screening gets the roles after accepting', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300, USER, { inGuild: false })
+  await leave()
+  await join({ pending: true })
+  assert.deepEqual([await inGuild(), rolesOf()], [true, []])
+  await acceptRules()
+  assert.deepEqual(rolesOf(), ['1', '2'])
+})
+
+test('other member updates give no roles', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  const update = { guild_id: GUILD, ...memberData(USER), nick: 'new' }
+  client.actions.GuildMemberUpdate.handle(update, { status: 0 })
+  guild.members.cache.delete(USER)
+  client.actions.GuildMemberUpdate.handle(update, { status: 0 })
+  await settled()
+  assert.deepEqual(rolesOf(), [])
+})
+
+test(
+  'autorole and leveling both give their roles on join and after the rules',
+  { skip },
+  async () => {
+    // Discord's member updates arrive late, so the bot still sees the old roles
+    gateway = false
+    await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
+    await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2', '3'] })
+    await giveXp(300)
+    await join()
+    assert.deepEqual(rolesOf(), ['1', '2', '3'])
+
+    await leave()
+    await join({ pending: true })
+    assert.deepEqual(rolesOf(), [])
+    await acceptRules()
+    assert.deepEqual(rolesOf(), ['1', '2', '3'])
+  }
+)
+
+test('a failure in autorole or leveling does not stop the other', { skip }, async () => {
+  await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
+  await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2', '3'] })
+  await giveXp(300)
+  const { patch } = client.rest
+  client.rest.patch = async () => {
+    throw new Error('Discord said no')
+  }
+  await join()
+  assert.deepEqual([rolesOf(), errors.length], [['1'], 1])
+  client.rest.patch = patch
+
+  const { findOneAndUpdate, updateOne } = MemberLevel
+  MemberLevel.findOneAndUpdate = MemberLevel.updateOne = async () => {
+    throw new Error('MongoDB said no')
+  }
+  await join()
+  await leave()
+  Object.assign(MemberLevel, { findOneAndUpdate, updateOne })
+  assert.deepEqual([rolesOf(), errors.length], [['2', '3'], 3])
+})
+
+test('the startup check corrects who is in the server, 100 at a time', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  const ids = Array.from({ length: 250 }, (_, i) => String(40_000 + i))
+  await MemberLevel.insertMany(
+    ids.map((userId, i) => ({ guildId: GUILD, userId, xp: 100, inGuild: i % 2 === 0 }))
+  )
+  const present = ids.slice(0, 120)
+  for (const id of present) inDiscord.add(id)
+  await catchUp(client)
+  assert.deepEqual(chunkRequests, [100, 100, 50])
+  const shown = await MemberLevel.find({ inGuild: true }).sort({ userId: 1 })
+  assert.deepEqual(
+    shown.map(({ userId }) => userId),
+    present
+  )
+  assert.deepEqual(rolesOf(ids[1]), ['1'], 'returned while the bot was offline')
+  assert.deepEqual(rolesOf(ids[0]), [], 'never left')
+})
+
+test('a failed startup check leaves the server unchanged', { skip }, async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => String(40_000 + i))
+  await MemberLevel.insertMany(ids.map((userId) => ({ guildId: GUILD, userId, xp: 100 })))
+  await giveXp(100, USER, { inGuild: false })
+  const { send } = client.ws.shards.get(0)
+  client.ws.shards.get(0).send = (packet) => {
+    if (chunkRequests.length === 1) throw new Error('The connection was lost')
+    send(packet)
+  }
+  await catchUp(client)
+  assert.equal(await MemberLevel.countDocuments({ inGuild: true }), 150)
+  assert.equal(warnings.length, 1)
+
+  // An unavailable server is not asked
+  guild.available = false
+  chunkRequests = []
+  await catchUp(client)
+  assert.deepEqual(chunkRequests, [])
+})
+
+test('starting the bot runs the check', { skip }, async (t) => {
+  // The scheduler and the performance check never stop
+  t.mock.method(global, 'setInterval', noop)
+  process.env.NODE_ENV = 'production'
+  await giveXp(100, '40001')
+  client.user.username = 'bot'
+  await require('../events/clientReady').execute(client)
+  assert.equal(await inGuild('40001'), false)
+  assert.deepEqual(errors, [])
+})
+
+test('members who left while the bot was not in the server are hidden', { skip }, async () => {
+  await giveXp(100, '40001')
+  client.emit('guildCreate', guild)
+  await settled()
+  assert.equal(await inGuild('40001'), false)
 })

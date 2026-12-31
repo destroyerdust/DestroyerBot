@@ -3,6 +3,7 @@ const logger = require('../logger')
 const { connectToDatabase, setProfilingLevel, getSlowQueries } = require('../utils/database')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const { checkWaitingMembers, loadMembersForRestore } = require('../utils/autorole')
+const leveling = require('../utils/leveling')
 const { startScheduler } = require('../utils/scheduler')
 
 module.exports = {
@@ -103,6 +104,11 @@ module.exports = {
       await loadMembersForRestore(client)
     } catch (error) {
       logger.warn({ error: error.message }, 'Could not catch up on autorole members')
+    }
+    try {
+      await leveling.catchUp(client)
+    } catch (error) {
+      logger.warn({ error: error.message }, 'Could not catch up on leveling')
     }
   },
 }
