@@ -12,7 +12,7 @@ DestroyerBot is a personal Discord bot built with Discord.js v14. Features inclu
 - MongoDB + Mongoose (persistent storage with optimized indexes)
 - PM2 (process management, development watch mode)
 - Pino (structured logging)
-- Node.js 16.9+
+- Node.js 20.19+ (`engines` in `package.json`)
 
 ## Essential Commands
 
@@ -49,21 +49,21 @@ bun run format
 
 ### Command Deployment
 
-**CRITICAL:** After modifying any `SlashCommandBuilder` in a command file (name, description, options, contexts), you MUST run `node deploy-commands.js` to push changes to Discord. The bot will not reflect command definition changes until deployed.
+Discord shows a changed `SlashCommandBuilder` (name, description, options, contexts) only after `node deploy-commands.js` runs, so run it after any such change.
 
 ## High-Level Architecture
 
 ### Bot Initialization Flow (index.js)
 
 1. Load environment variables from `.env`
-2. Create Discord Client with required Gateway Intents (Guilds, GuildMembers, GuildMessages, GuildPresences, GuildVoiceStates, MessageContent)
+2. Create Discord Client with required Gateway Intents (Guilds, GuildMembers, GuildMessages, GuildPresences, GuildVoiceStates, GuildInvites, MessageContent)
 3. **Recursive Command Discovery:** Scan `commands/` directory recursively, load all `.js` files, store in `client.commands` Collection keyed by `command.data.name`
 4. **Event Handler Registration:** Load all event modules from `events/`, register as `client.on()` or `client.once()` based on `event.once` property
-5. On `clientReady` event:
+5. On `clientReady` event (`events/clientReady.js`):
    - Connect to MongoDB via `utils/database.js`
    - Run automatic migration from JSON to MongoDB (`utils/migrateToMongoDB.js`)
    - Enable database performance monitoring in non-production environments
-6. **Runtime Command Execution:**
+6. **Runtime Command Execution (`events/interactionCreate.js`):**
    - Listen for `interactionCreate` events
    - Handle autocomplete requests via `command.autocomplete(interaction)`
    - **Permission Validation:** Check role-based permissions via `hasCommandPermissionAsync(guildId, commandName, member)` from `utils/guildSettings.js`
@@ -89,7 +89,10 @@ bun run format
   logs: {
     channelId: String,
     messageCreate: Boolean,
-    messageDelete: Boolean
+    messageDelete: Boolean,
+    messageUpdate: Boolean,
+    inviteCreate: Boolean,
+    inviteDelete: Boolean
   },
   welcome: {
     enabled: Boolean,
@@ -100,7 +103,7 @@ bun run format
 }
 ```
 
-**Performance Optimization:** 9 strategic indexes on GuildSettings collection for fast queries (guild_disabled_commands, guild_log_channel, guild_welcome_settings, etc.). Use `getGuildSettingsOptimized()` for covered queries.
+**Indexes:** Defined by name in `models/GuildSettings.js` (`guild_disabled_commands`, `guild_log_channel`, `guild_welcome_settings` and others).
 
 ### Permission System
 
@@ -112,8 +115,9 @@ bun run format
 - If a command has no configured roles AND is not default-restricted → everyone can use it
 - If a command has no configured roles AND is default-restricted → only owner can use it
 - If a command has configured roles → only users with those roles (or owner) can use it
+- A disabled command (`/togglecommand`) is blocked for everyone except the owner, whatever its roles
 
-**Permission Check Flow (index.js:179-212):**
+**Permission Check Flow (`events/interactionCreate.js`):**
 
 1. Command received → Check if in guild (skip permission check for DMs)
 2. Call `hasCommandPermissionAsync(guildId, commandName, member)`
@@ -166,7 +170,7 @@ module.exports = {
 }
 ```
 
-Events in `events/` directory: `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberRemove.js`, `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberRemove.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
 
 ### Database Query Patterns
 
@@ -196,7 +200,7 @@ Events in `events/` directory: `guildCreate.js`, `guildDelete.js`, `guildMemberA
 When adding default-restricted commands:
 
 1. Update `DEFAULT_RESTRICTED_COMMANDS` Set in `utils/guildSettings.js:13`
-2. Update any admin commands that reference the same set (e.g., `commands/admin/permission.js` autocomplete exclusion list)
+2. `commands/admin/permission.js` imports the Set, so `/permission list` picks up the change
 3. Document the restriction in README.md
 
 ### Permission Management Command
@@ -231,8 +235,8 @@ The `/permission` command consolidates all permission management functionality i
 
 - **Raider.IO:** WoW character/guild stats (`/rio` command) - Optional API key in `RAIDER_IO_API_KEY`
 - **Blizzard API:** WoW realm status, token prices (`/wow` command) - Requires `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`
-- **Pokemon TCG API:** Card search (`/pokemon` command) - Requires `POKEMON_API_KEY` from pokemontcg.io
-- **Pirate Weather API:** Weather data (`/weather` command) - Requires `PIRATE_WEATHER_API_KEY` from pirateweather.net
+- **TCGdex:** Card, set and series lookup (`/pokemon` command) through `@tcgdex/sdk` - No API key
+- **Pirate Weather API:** Weather data (`/weather` command) - Requires `PIRATE_WEATHER_API_KEY` from pirateweather.net. Geocoding uses Nominatim and requires `NOMINATIM_CONTACT`, a valid contact email
 - **3D Printer API:** Custom hardware monitoring (`/3d-print-status` command, owner-only) - Requires `MINI_API` endpoint URL
 
 ### Environment Variables
@@ -249,13 +253,13 @@ Required in `.env` file:
 
 Optional (feature-specific):
 
-- `MINI_API`, `PIRATE_WEATHER_API_KEY`, `POKEMON_API_KEY`, `RAIDER_IO_API_KEY`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`
+- `MINI_API`, `PIRATE_WEATHER_API_KEY`, `NOMINATIM_CONTACT`, `RAIDER_IO_API_KEY`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`
 
 ## Critical Implementation Details
 
 ### Command Loader Keying
 
-- `client.commands.set(command.data.name, command)` in `index.js:47`
+- `client.commands.set(command.data.name, command)` in `index.js`
 - Changing `data.name` breaks references - update all code that looks up the command
 
 ### Deploy Script Logic (deploy-commands.js)
@@ -265,23 +269,16 @@ Optional (feature-specific):
 - Deploys to all guilds in `GUILD_IDS` + deploys global commands application-wide
 - Validates `data` and `execute` properties exist before deployment
 
-### Permission Check Location
-
-- **Entry point:** `index.js:178-212` in `interactionCreate` handler
-- Calls `hasCommandPermissionAsync()` before `command.execute()`
-- Skips check for DM commands (no guild context)
-- Owner check in `utils/guildSettings.js:1007-1010`
-
 ### Database Migration
 
-- Automatic migration from JSON to MongoDB on bot startup (`index.js:88`)
+- Automatic migration from JSON to MongoDB on bot startup (`events/clientReady.js`)
 - Migration script: `utils/migrateToMongoDB.js`
 - Checks for existing data in MongoDB before migrating
 - Preserves JSON file as backup even after migration
 
 ### Message Logging System
 
-- Events: `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`
+- Events: `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `inviteCreate.js`, `inviteDelete.js`
 - Configuration via `/log` command (channel/events/test)
 - Requires `Message Content Intent` enabled in Discord Developer Portal (privileged intent)
 - Audit log integration for deletion tracking (requires `View Audit Logs` permission)
@@ -299,7 +296,7 @@ Optional (feature-specific):
 ### Performance Monitoring
 
 - Development mode enables slow query logging (> 100ms)
-- Periodic performance checks every 30 minutes (`index.js:133-151`)
+- Periodic performance checks every 30 minutes (`events/clientReady.js`)
 - Database metrics available via `utils/database.js` functions:
   - `analyzeIndexUsage()` - Index usage statistics
   - `getDatabaseMetrics()` - Database size, collections, indexes
@@ -315,14 +312,14 @@ Optional (feature-specific):
 
 ## Code Style and Formatting
 
-- **ESLint:** Configuration in `.eslintrc.json`
+- **ESLint:** Configuration in `eslint.config.js`
 - **Prettier:** Configuration in `.prettierrc.json`
 - Run `bun run format` before committing
 - Check formatting with `bun run format:check`
 
 ## Additional Documentation
 
-Comprehensive project documentation in `/memory-bank/`:
+Project background in `memory-bank/`. It is not updated with every change, so trust the code where they differ:
 
 - `projectbrief.md` - Project overview, requirements, success criteria
 - `productContext.md` - Product vision, user experience goals
