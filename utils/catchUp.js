@@ -5,8 +5,6 @@ const leveling = require('./leveling')
 const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 
-// One after another, because autorole sends a member's full role list and could undo a reward role
-// that leveling gives at the same time
 const STEPS = [
   ['members who were in rules screening', checkWaitingMembers],
   ['member lists for restoring roles', loadMembersForRestore],

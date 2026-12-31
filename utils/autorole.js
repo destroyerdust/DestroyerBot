@@ -99,7 +99,8 @@ async function loadMembersForRestore(client) {
 }
 
 /**
- * Give a member every role they should have now, in one request
+ * Give a member every role they should have now. One role per request, because a full role list
+ * can undo a change made at the same moment
  * @param {import('discord.js').GuildMember} member
  * @param {Object} settings - Autorole settings
  */
@@ -127,7 +128,9 @@ async function grantRoles(member, settings) {
   })
 
   if (roleIds.length > 0) {
-    await member.roles.add(roleIds, 'Autorole')
+    const results = await Promise.allSettled(roleIds.map((id) => member.roles.add(id, 'Autorole')))
+    const failed = results.find(({ status }) => status === 'rejected')
+    if (failed) throw failed.reason
     logger.info({ ...context, roleIds }, 'Autorole gave roles')
   }
   if (saved) await saved.deleteOne()
