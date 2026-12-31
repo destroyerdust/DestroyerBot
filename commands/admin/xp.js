@@ -129,7 +129,7 @@ module.exports = {
       }
 
       if (!member) return reply(`${user.username} isn't in this server.`)
-      const { before, after } = await changeXp(ids, action, options.getInteger('amount'))
+      const { before, after } = await changeXp(member, action, options.getInteger('amount'))
       const { level } = getLevelProgress(after)
       // Before the roles, because those can take longer than Discord waits for a reply
       await reply(

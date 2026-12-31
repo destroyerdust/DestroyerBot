@@ -32,8 +32,17 @@ function getLevelProgress(xp) {
   return { level, into, needed }
 }
 
-function changeMember(ids, fields) {
-  return MemberLevel.findOneAndUpdate(ids, [{ $set: { ...fields, inGuild: true } }], {
+const idsOf = ({ guild, id }) => ({ guildId: guild.id, userId: id })
+
+/**
+ * Whether a member is in the server now. They can leave or return while a handler waits, so
+ * read this when saving, and don't take it from the event
+ */
+const isInGuild = ({ guild, id }) => guild.members.cache.has(id)
+
+function changeMember(member, fields) {
+  const update = [{ $set: { ...fields, inGuild: isInGuild(member) } }]
+  return MemberLevel.findOneAndUpdate(idsOf(member), update, {
     upsert: true,
     returnDocument: 'before',
     updatePipeline: true,
@@ -44,14 +53,14 @@ function changeMember(ids, fields) {
  * The cooldown is not part of the filter, because the upsert would then try to insert a second
  * document and fail on the unique index.
  */
-async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
+async function awardXp(member, { xpMin, xpMax, cooldownSeconds }) {
   const amount = xpMin + Math.floor(Math.random() * (xpMax - xpMin + 1))
   const now = Date.now()
   const dueIfLastBy = cooldownSeconds ? new Date(now - cooldownSeconds * 1000) : END_OF_TIME
   const isDue = { $lte: ['$lastXpAt', dueIfLastBy] }
   const xp = { $ifNull: ['$xp', 0] }
 
-  const stored = await changeMember(ids, {
+  const stored = await changeMember(member, {
     xp: { $cond: [isDue, { $min: [{ $add: [xp, amount] }, MAX_XP] }, xp] },
     lastXpAt: { $cond: [isDue, new Date(now), '$lastXpAt'] },
   })
@@ -62,15 +71,15 @@ async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
 
 /**
  * Change a member's XP for an admin, within the limits
- * @param {{guildId: string, userId: string}} ids
+ * @param {import('discord.js').GuildMember} member
  * @param {'add'|'remove'|'set'} action
  * @param {number} amount
  * @returns {Promise<{before: number, after: number}>} The XP before and after
  */
-async function changeXp(ids, action, amount) {
+async function changeXp(member, action, amount) {
   const xp = { $ifNull: ['$xp', 0] }
   const wanted = { add: { $add: [xp, amount] }, remove: { $subtract: [xp, amount] }, set: amount }
-  const stored = await changeMember(ids, {
+  const stored = await changeMember(member, {
     xp: { $max: [0, { $min: [wanted[action], MAX_XP] }] },
   })
   const before = stored?.xp ?? 0
@@ -229,7 +238,7 @@ async function handleMessage(message) {
   if (isChannelOrParentExcluded(channel, settings)) return
   if (settings.excludedRoleIds.some((id) => member.roles.cache.has(id))) return
 
-  const { before, after } = await awardXp({ guildId: guild.id, userId: author.id }, settings)
+  const { before, after } = await awardXp(member, settings)
   const { level } = getLevelProgress(after)
   if (level === getLevelProgress(before).level) return
   await Promise.all([announceLevel(message, level, settings), updateRewardRoles(member, settings)])
@@ -242,14 +251,12 @@ async function handleMessage(message) {
  */
 async function handleJoin(member) {
   if (!getConnectionStatus()) return
-  const guildId = member.guild.id
-  const stored = await MemberLevel.findOneAndUpdate(
-    { guildId, userId: member.id },
-    { $set: { inGuild: true } }
-  )
+  const stored = await MemberLevel.findOneAndUpdate(idsOf(member), {
+    $set: { inGuild: isInGuild(member) },
+  })
   if (!stored || member.pending) return
 
-  const settings = await getCachedLevelingAsync(guildId)
+  const settings = await getCachedLevelingAsync(member.guild.id)
   if (settings.enabled) await updateRewardRoles(member, settings)
 }
 
@@ -268,10 +275,7 @@ async function handleUpdate(oldMember, newMember) {
  */
 async function handleLeave(member) {
   if (!getConnectionStatus()) return
-  await MemberLevel.updateOne(
-    { guildId: member.guild.id, userId: member.id },
-    { $set: { inGuild: false } }
-  )
+  await MemberLevel.updateOne(idsOf(member), { $set: { inGuild: isInGuild(member) } })
 }
 
 async function fetchMembers(guild, userIds) {
@@ -285,17 +289,18 @@ async function fetchMembers(guild, userIds) {
 
 async function checkMembers(guild) {
   const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild').lean()
-  const members = await fetchMembers(
+  await fetchMembers(
     guild,
     stored.map(({ userId }) => userId)
   )
-  const left = stored.filter(({ userId, inGuild }) => inGuild && !members.has(userId))
+  const left = stored.filter(({ userId, inGuild }) => inGuild && !isInGuild({ guild, id: userId }))
   await MemberLevel.updateMany(
     { guildId: guild.id, userId: { $in: left.map(({ userId }) => userId) } },
     { $set: { inGuild: false } }
   )
   for (const { userId, inGuild } of stored) {
-    if (!inGuild && members.has(userId)) await handleJoin(members.get(userId))
+    const member = guild.members.cache.get(userId)
+    if (!inGuild && member) await handleJoin(member)
   }
 }
 

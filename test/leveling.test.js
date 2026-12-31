@@ -44,6 +44,7 @@ const { runDueJobs, scheduleJob } = require('../utils/scheduler')
 const { catchUp, getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
+const SavedMemberRoles = require('../models/SavedMemberRoles')
 const ScheduledJob = require('../models/ScheduledJob')
 const {
   ApplicationCommandOptionType: OptionType,
@@ -285,15 +286,37 @@ const giveRoles = (roles, userId = USER) => {
   discordRoles.set(userId, roles)
   guild.members.cache.get(userId)._patch({ roles })
 }
-async function leave(userId = USER) {
-  client.actions.GuildMemberRemove.handle({ guild_id: GUILD, user: { id: userId } }, { status: 0 })
+async function finishOnly(startEvent) {
+  const stillRunning = running.splice(0)
+  startEvent()
   await settled()
+  running.push(...stillRunning)
 }
+const leave = (userId = USER) =>
+  finishOnly(() =>
+    client.actions.GuildMemberRemove.handle(
+      { guild_id: GUILD, user: { id: userId } },
+      { status: 0 }
+    )
+  )
 async function join(extra) {
   discordRoles.delete(USER)
   const member = guild.members._add(memberData(USER, [], extra))
-  client.emit('guildMemberAdd', member)
-  await settled()
+  await finishOnly(() => client.emit('guildMemberAdd', member))
+}
+function holdCalls(t, object, method) {
+  const original = object[method]
+  let release
+  const mayFinish = new Promise((resolve) => (release = resolve))
+  let mocked
+  const started = new Promise((resolve) => {
+    mocked = t.mock.method(object, method, async (...args) => {
+      resolve()
+      await mayFinish
+      return original.apply(object, args)
+    })
+  })
+  return { started, release, letNewCallsPass: () => mocked.mock.restore() }
 }
 async function acceptRules() {
   client.actions.GuildMemberUpdate.handle({ guild_id: GUILD, ...memberData(USER) }, { status: 0 })
@@ -747,6 +770,57 @@ test('a member who leaves is hidden, and gets XP and roles back on return', { sk
   assert.deepEqual(posts, [], 'a return is not a level-up')
 })
 
+for (const [name, start] of [
+  ['message', () => receive()],
+  ['/xp command', () => startCommand('/xp add', { user: USER, amount: 50 })],
+]) {
+  for (const hasXp of [true, false]) {
+    test(
+      `a member who leaves during a ${name} stays hidden, ${hasXp ? 'with' : 'without'} earlier XP`,
+      { skip },
+      async (t) => {
+        await changeInPanel({ enabled: true })
+        if (hasXp) await giveXp(300)
+        const settingsRead = holdCalls(t, GuildSettings, 'findOne')
+        start()
+        await settingsRead.started
+        settingsRead.letNewCallsPass()
+        await leave()
+        settingsRead.release()
+        await settled()
+        assert.ok((await xpOf()) > (hasXp ? 300 : 0))
+        assert.equal(await inGuild(), false)
+      }
+    )
+  }
+}
+
+test('a member who leaves while autorole is still working stays hidden', { skip }, async (t) => {
+  await turnOn()
+  await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
+  await giveXp(300, USER, { inGuild: false })
+  const autorole = holdCalls(t, client.rest, 'patch')
+  const joined = join()
+  await autorole.started
+  await leave()
+  autorole.release()
+  await joined
+  assert.equal(await inGuild(), false)
+})
+
+test('a member who returns while their roles are being saved is shown', { skip }, async (t) => {
+  await turnOn()
+  await updateAutoroleAsync(GUILD, { restoreEnabled: true })
+  await giveXp(300)
+  const roleSave = holdCalls(t, SavedMemberRoles, 'updateOne')
+  const left = leave()
+  await roleSave.started
+  await join()
+  roleSave.release()
+  await left
+  assert.equal(await inGuild(), true)
+})
+
 test('highest only restores just the highest reward', { skip }, async () => {
   await turnOn({ rewards: REWARDS, rewardMode: 'highestOnly' })
   await giveXp(300)
@@ -849,6 +923,23 @@ test('the startup check corrects who is in the server, 100 at a time', { skip },
   )
   assert.deepEqual(rolesOf(ids[1]), ['1'], 'returned while the bot was offline')
   assert.deepEqual(rolesOf(ids[0]), [], 'never left')
+})
+
+test('a member who returns during the startup check is shown', { skip }, async () => {
+  await turnOn()
+  await giveXp(100)
+  const others = Array.from({ length: 100 }, (_, i) => String(40_000 + i))
+  await MemberLevel.insertMany(others.map((userId) => ({ guildId: GUILD, userId, xp: 100 })))
+  guild.members.cache.delete(USER)
+  inDiscord.delete(USER)
+  const { send } = client.ws.shards.get(0)
+  client.ws.shards.get(0).send = async (packet) => {
+    if (chunkRequests.length === 1) await join()
+    send(packet)
+  }
+  await catchUp(client)
+  assert.deepEqual(chunkRequests, [100, 1])
+  assert.equal(await inGuild(), true)
 })
 
 test('a failed startup check leaves the server unchanged', { skip }, async () => {
