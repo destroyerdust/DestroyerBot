@@ -95,6 +95,7 @@ const DEFAULTS = {
   excludedRoleIds: [],
   rewards: [],
   rewardMode: 'keepAll',
+  maxLevel: 500,
 }
 
 before(async () => {
@@ -459,6 +460,8 @@ test('a failed change is reported and does not reach the backup', { skip }, asyn
     { message: 'x'.repeat(2001) },
     { rewards: [{ level: 501, roleId: '1' }] },
     { rewardMode: 'none' },
+    { maxLevel: 0 },
+    { maxLevel: 839 },
   ]) {
     await assert.rejects(updateLevelingAsync(GUILD, changes), { name: 'ValidationError' })
   }
@@ -1449,15 +1452,17 @@ test('the commands have the right options and access', () => {
       ['reward-set', 'level Integer required 1 500', 'role Role required'],
       ['reward-remove', 'level Integer required 1 500'],
       ['reward-mode', 'mode String required keep all=keepAll,highest only=highestOnly'],
+      ['max-level', 'level Integer required 1 838'],
     ]
   )
 })
 
 test('/xp has the right options', () => {
   const amount = (min) => `amount Integer required ${min} 1000000000`
-  assert.deepEqual(optionsOf('xp add'), ['user User required', amount(1)])
-  assert.deepEqual(optionsOf('xp remove'), ['user User required', amount(1)])
-  assert.deepEqual(optionsOf('xp set'), ['user User required', amount(0)])
+  const unit = 'unit String optional XP=xp,Levels=levels'
+  assert.deepEqual(optionsOf('xp add'), ['user User required', amount(1), unit])
+  assert.deepEqual(optionsOf('xp remove'), ['user User required', amount(1), unit])
+  assert.deepEqual(optionsOf('xp set'), ['user User required', amount(0), unit])
   assert.deepEqual(optionsOf('xp reset'), ['user User optional'])
 })
 
@@ -1617,6 +1622,15 @@ test('/leveling reward-mode changes the mode', { skip }, async () => {
   assert.equal((await settings()).rewardMode, 'keepAll')
 })
 
+test('/leveling max-level sets the maximum level managers can give', { skip }, async () => {
+  for (const level of [1, 838]) {
+    await assertPrivate(`The maximum level managers can give is ${level}.`, '/leveling max-level', {
+      level,
+    })
+    assert.equal((await settings()).maxLevel, level)
+  }
+})
+
 test('/leveling status shows every setting, also ones from the web panel', { skip }, async () => {
   await command('/leveling status')
   await changeInPanel({
@@ -1631,6 +1645,7 @@ test('/leveling status shows every setting, also ones from the web panel', { ski
     excludedRoleIds: ['6'],
     rewards: [{ level: 5, roleId: '1' }],
     rewardMode: 'highestOnly',
+    maxLevel: 80,
   })
   const reply = await command('/leveling status')
   assert.equal(reply.isPrivate, true)
@@ -1640,6 +1655,7 @@ test('/leveling status shows every setting, also ones from the web panel', { ski
     Cooldown: '30 s',
     'Level-up messages': `<#${LEVELS}>`,
     'Reward mode': 'Highest only',
+    'Maximum level': '80',
     'Excluded channels': `<#${CHAT}>`,
     'Excluded roles': '<@&6>',
   })
@@ -1752,6 +1768,207 @@ test('/xp updates reward roles without a level-up message', { skip }, async () =
   await command('/xp reset', { user: USER })
   assert.deepEqual(rolesOf(), [])
   assert.deepEqual(posts, [])
+})
+
+const LEVEL_500 = 213_996_250
+const LEVEL_838 = 996_664_825
+const levels = (name, amount) => [`/xp ${name}`, { user: USER, amount, unit: 'levels' }]
+const nowHas = (xp, level) =>
+  `user300 now has ${xp.toLocaleString('en-US')} XP and is level ${level}.`
+
+test('/xp with levels lands at the start of the new level', { skip }, async () => {
+  await turnOn()
+  await assertPrivate(nowHas(100, 1), ...levels('add', 1))
+  for (const [xp, name, amount, after, level] of [
+    [99, 'add', 1, 100, 1],
+    [100, 'add', 1, 255, 2],
+    [254, 'add', 1, 255, 2],
+    [254, 'add', 4, 1150, 5],
+    [255, 'remove', 1, 100, 1],
+    [254, 'remove', 1, 0, 0],
+    [50, 'remove', 1, 0, 0],
+    [1200, 'remove', 1_000_000_000, 0, 0],
+    [1200, 'set', 5, 1150, 5],
+    [50, 'set', 2, 255, 2],
+    [1200, 'set', 0, 0, 0],
+  ]) {
+    await command('/xp set', { user: USER, amount: xp })
+    await assertPrivate(nowHas(after, level), ...levels(name, amount))
+    assert.equal(await xpOf(), after, `${name} ${amount} at ${xp} XP`)
+  }
+})
+
+test('/xp with the unit XP is the same as without a unit', { skip }, async () => {
+  await turnOn()
+  await assertPrivate(nowHas(300, 2), '/xp add', { user: USER, amount: 300, unit: 'xp' })
+})
+
+test('/xp stops at the maximum level and never lowers someone past it', { skip }, async () => {
+  await turnOn()
+  await assertPrivate(nowHas(LEVEL_500, 500), ...levels('set', 500))
+  await assertPrivate(nowHas(LEVEL_500, 500), ...levels('add', 1))
+
+  await changeInPanel({ maxLevel: 5 })
+  const refused = 'The maximum level you can set is 5. Change it with `/leveling max-level`.'
+  await assertPrivate(refused, ...levels('set', 6))
+  assert.equal(await xpOf(), LEVEL_500)
+  await assertPrivate(nowHas(LEVEL_500, 500), ...levels('add', 10))
+  await assertPrivate(nowHas(212_726_195, 499), ...levels('remove', 1))
+
+  await command('/xp set', { user: USER, amount: 1200 })
+  await assertPrivate(nowHas(1200, 5), ...levels('add', 1))
+  await command('/xp set', { user: USER, amount: 800 })
+  await assertPrivate(nowHas(1150, 5), ...levels('add', 10))
+  await assertPrivate(nowHas(1650, 6), '/xp add', { user: USER, amount: 500 })
+})
+
+test('/xp can give level 838, the highest under one billion XP', { skip }, async () => {
+  await turnOn({ maxLevel: 838 })
+  await assertPrivate(nowHas(LEVEL_838, 838), ...levels('set', 838))
+  await command('/xp set', { user: USER, amount: 0 })
+  await assertPrivate(nowHas(LEVEL_838, 838), ...levels('add', 1_000_000_000))
+})
+
+test('chatting passes the maximum level', { skip }, async () => {
+  await earn(200, { maxLevel: 1, announceMode: 'off' })
+  await command(...levels('set', 1))
+  await say()
+  assert.equal(await xpOf(), 300)
+})
+
+test('level changes that arrive together with messages lose nothing', { skip }, async () => {
+  await earn(1, { announceMode: 'off' })
+  for (let i = 0; i < 10; i++) {
+    startCommand(...levels('add', 1))
+    receive()
+  }
+  await settled()
+  const { level, into } = getLevelProgress(await xpOf())
+  assert.equal(level, 10)
+  assert.ok(into <= 10)
+  assert.deepEqual([await MemberLevel.countDocuments(), errors], [1, []])
+  await say()
+  assert.equal(getLevelProgress(await xpOf()).into, into + 1)
+})
+
+test('/xp with levels updates reward roles without a level-up message', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await command(...levels('add', 4))
+  assert.deepEqual(rolesOf(), ['1', '2', '3'])
+  await command(...levels('remove', 2))
+  assert.deepEqual(rolesOf(), ['1', '2'])
+  await command(...levels('set', 1))
+  assert.deepEqual(rolesOf(), ['1'])
+  assert.deepEqual(posts, [])
+})
+
+const changeOnWebsite = (wasLowered) =>
+  scheduleJob({
+    type: 'leveling-rewards',
+    guildId: GUILD,
+    runAt: new Date(),
+    status: 'pending',
+    data: { userId: USER, wasLowered },
+  })
+const jobsLeft = () => ScheduledJob.countDocuments()
+
+test('a change on the website updates the reward roles', { skip }, async () => {
+  for (const [rewardMode, raised, lowered] of [
+    ['keepAll', ['1', '2', '3'], ['1']],
+    ['highestOnly', ['3'], ['1']],
+  ]) {
+    await turnOn({ rewards: REWARDS, rewardMode })
+    giveRoles([])
+    await MemberLevel.deleteMany()
+    await giveXp(800)
+    await changeOnWebsite(false)
+    await runDueJobs(client)
+    assert.deepEqual(rolesOf(), raised, rewardMode)
+
+    await MemberLevel.updateOne({ userId: USER }, { xp: 100 })
+    await changeOnWebsite(true)
+    await changeOnWebsite(true)
+    await runDueJobs(client)
+    assert.deepEqual(rolesOf(), lowered, rewardMode)
+
+    await MemberLevel.deleteMany()
+    await changeOnWebsite(true)
+    await runDueJobs(client)
+    assert.deepEqual(rolesOf(), [], rewardMode)
+  }
+  assert.deepEqual([posts, await jobsLeft(), warnings], [[], 0, []])
+})
+
+test('raising XP on the website keeps a higher role given by hand', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  giveRoles(['6'])
+  await giveXp(100)
+  await changeOnWebsite(false)
+  await runDueJobs(client)
+  assert.deepEqual(rolesOf(), ['1', '6'])
+})
+
+test('a website change does nothing for a member who left', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(800)
+  inDiscord.delete(USER)
+  await leave()
+  await changeOnWebsite(false)
+  await runDueJobs(client)
+  assert.deepEqual([rolesOf(), await jobsLeft(), warnings], [[], 0, []])
+})
+
+test('a website change does nothing while leveling is off', { skip }, async () => {
+  await updateLevelingAsync(GUILD, { rewards: REWARDS })
+  await giveXp(800)
+  await changeOnWebsite(false)
+  await runDueJobs(client)
+  assert.deepEqual([rolesOf(), await jobsLeft()], [[], 0])
+})
+
+test('a website change waits while the server is unavailable', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(800)
+  await changeOnWebsite(false)
+  guild.available = false
+  for (let i = 0; i < 5; i++) await runCleanup()
+  assert.deepEqual([rolesOf(), await jobsLeft()], [[], 1])
+  guild.available = true
+  await runCleanup()
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['1', '2', '3'], 0])
+})
+
+test('a website change is tried again when Discord refuses a role change', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  giveRoles(['6'])
+  await giveXp(800)
+  await changeOnWebsite(true)
+  const { put, delete: remove } = client.rest
+  const fail = async () => {
+    throw new Error('Discord said no')
+  }
+  client.rest.put = async (route) => (route.endsWith('/1') ? fail() : put(route))
+  client.rest.delete = fail
+  await runDueJobs(client)
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['2', '3', '6'], 1])
+  Object.assign(client.rest, { put, delete: remove })
+  await runCleanup()
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['1', '2', '3'], 0])
+})
+
+test('a website change is tried again when Discord does not answer', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(800)
+  await changeOnWebsite(false)
+  const { get } = client.rest
+  client.rest.get = async () => {
+    throw new Error('Discord is down')
+  }
+  await runDueJobs(client)
+  assert.deepEqual([rolesOf(), await jobsLeft()], [[], 1])
+  client.rest.get = get
+  await runCleanup()
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['1', '2', '3'], 0])
 })
 
 test('lowering XP while reward roles are being given leaves none behind', { skip }, async () => {

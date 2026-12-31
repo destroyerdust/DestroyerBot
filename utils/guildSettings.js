@@ -34,6 +34,7 @@ const LEVELING_DEFAULTS = {
   excludedRoleIds: [],
   rewards: [],
   rewardMode: 'keepAll',
+  maxLevel: 500,
 }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()

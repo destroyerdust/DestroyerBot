@@ -74,6 +74,21 @@ Give new members and bots their roles automatically with the `/autorole` command
 
 The bot needs the Manage Roles permission, and its own role must be above every role it gives out.
 
+### Role menus
+
+Members pick their own roles from a message with buttons or a dropdown. Picking a role again removes it.
+
+**Features:**
+
+- `/rolemenu create` makes a menu, `/rolemenu add-role` fills it and `/rolemenu post` posts it, or moves it to another channel
+- Buttons or a dropdown, for several roles or only one of them (`/rolemenu edit`)
+- An optional role that members need before they can use the menu
+- Edits change the posted message at once, in Discord or in the web panel
+- Up to 25 menus per server and 25 roles per menu
+- Menus are deleted 30 days after the bot leaves a server
+
+The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every role in a menu. `/rolemenu` is for members with Manage Roles, who can only add roles below their own highest role. If a menu has a role that is not below it, they can't post the menu or change its required role either.
+
 ### Leveling
 
 Members earn XP by chatting, gain levels and roles, and see where they stand. It is off by default.
@@ -86,11 +101,12 @@ Members earn XP by chatting, gain levels and roles, and see where they stand. It
 - Up to 25 reward roles (`/leveling reward-set|reward-remove`). Members keep them all or only the highest (`/leveling reward-mode`)
 - Level-up messages in the current channel, a fixed channel or not at all (`/leveling announce`), with your own text (`/leveling message`). They only ping the member who levelled up
 - `/leveling status` shows every setting and any role or channel that doesn't work
-- `/xp add|remove|set|reset` changes the XP of a member, or resets the whole server
+- `/xp add|remove|set|reset` changes the XP of a member, or resets the whole server. With the `unit` option set to Levels, a member moves to the start of the new level
+- A maximum level that managers can give, 500 by default (`/leveling max-level`). Members can still pass it by chatting or through an XP change
 - Members who leave are hidden, and get their XP and reward roles back when they return
 - XP is deleted 30 days after the bot leaves a server
 
-A new reward or reward mode applies to each member at their next level-up, return or `/xp` change.
+A new reward or reward mode applies to each member at their next level-up, return, `/xp` change or XP change on the website. After a change on the website, the bot updates the member's roles within about 30 seconds.
 
 The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
 
@@ -183,13 +199,14 @@ An automated moderation logging system that tracks message activities in Discord
 - `/log` - Configure logging (channel, event toggles, status, test)
 - `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
 - `/autorole` - Give new members roles automatically (status, toggle, add, remove, delay, restore)
+- `/rolemenu` - Let members pick their own roles (create, add-role, remove-role, edit, post, list, delete)
 
 #### Leveling
 
 - `/rank [user]` - Show your level, XP and position, or another member's
 - `/leaderboard [page]` - Show the members with the most XP, ten per page
-- `/leveling` - Configure leveling (status, toggle, xp, announce, message, exclude-channel, exclude-role, reward-set, reward-remove, reward-mode)
-- `/xp` - Change the XP of members (add, remove, set, reset)
+- `/leveling` - Configure leveling (status, toggle, xp, announce, message, exclude-channel, exclude-role, reward-set, reward-remove, reward-mode, max-level)
+- `/xp` - Change the XP and levels of members (add, remove, set, reset)
 
 #### Command access
 

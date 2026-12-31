@@ -4,34 +4,18 @@ const MemberLevel = require('../models/MemberLevel')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
+const { LEVEL_STARTS, MAX_XP, getLevelProgress } = require('./levelCurve')
 const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
 const JOB_TYPE = 'leveling-cleanup'
+const WEBSITE_CHANGE_JOB_TYPE = 'leveling-rewards'
 const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
-const MAX_XP = 1_000_000_000
 const END_OF_TIME = new Date(8.64e15)
 const MAX_MESSAGE_LENGTH = 2000
 const MEMBERS_PER_REQUEST = 100 // Discord's limit
 const MEMBERS_PER_PAGE = 10
 const UNAVAILABLE = 'Leveling is unavailable right now. Try again later.'
-
-/**
- * Split an XP total into a level and the progress to the next one
- * @param {number} xp
- * @returns {{level: number, into: number, needed: number}} `into` of the `needed` XP are earned
- */
-function getLevelProgress(xp) {
-  let level = 0
-  let into = xp
-  let needed = 100
-  while (into >= needed) {
-    into -= needed
-    level++
-    needed = 5 * level ** 2 + 50 * level + 100
-  }
-  return { level, into, needed }
-}
 
 const idsOf = ({ guild, id }) => ({ guildId: guild.id, userId: id })
 
@@ -98,6 +82,35 @@ async function changeXp(member, action, amount) {
 }
 
 /**
+ * Move a member to the start of a level for an admin. Adding stops at the maximum level, and
+ * changes nothing for a member who is already at or above it
+ * @param {import('discord.js').GuildMember} member
+ * @param {'add'|'remove'|'set'} action
+ * @param {number} amount - Levels, or the new level for 'set'
+ * @param {number} maxLevel
+ * @returns {Promise<{before: number, after: number}>} The XP before and after
+ */
+async function changeLevel(member, action, amount, maxLevel) {
+  const getNewLevel = {
+    add: (level) => Math.min(level + amount, maxLevel),
+    remove: (level) => Math.max(0, level - amount),
+    set: () => amount,
+  }[action]
+  const newXpByLevel = LEVEL_STARTS.map((_, level) => LEVEL_STARTS[getNewLevel(level)])
+  const neverLowers = action === 'add'
+
+  const xp = { $ifNull: ['$xp', 0] }
+  const reached = { $filter: { input: LEVEL_STARTS, cond: { $lte: ['$$this', xp] } } }
+  const level = { $subtract: [{ $size: reached }, 1] }
+  const stored = await changeMember(member, {
+    xp: { $max: [neverLowers ? xp : 0, { $arrayElemAt: [newXpByLevel, level] }] },
+  })
+  const before = stored?.xp ?? 0
+  const newXp = newXpByLevel[getLevelProgress(before).level]
+  return { before, after: Math.max(neverLowers ? before : 0, newXp) }
+}
+
+/**
  * Delete a member's XP
  * @param {{guildId: string, userId: string}} ids
  * @returns {Promise<number>} The XP they had
@@ -108,22 +121,25 @@ async function resetXp(ids) {
 
 /**
  * Give a member the reward roles of their current XP, and remove the ones that no longer fit.
- * Updates of one member run one after another.
+ * Updates of one member run one after another. It only logs a failure
  * @param {import('discord.js').GuildMember} member
  * @param {Object} settings - Leveling settings
  * @param {boolean} [wasLowered] - Also remove roles above the level. Otherwise those are kept,
  * because someone may have given them by hand
  */
 async function updateRewardRoles(member, settings, wasLowered = false) {
-  if (settings.rewards.length === 0) return
-  const { guild, id } = member
   try {
-    await runInOrder(`rewards ${guild.id} ${id}`, () =>
-      applyRewardRoles(guild, id, settings, wasLowered)
-    )
+    await updateRewardRolesOrThrow(member, settings, wasLowered)
   } catch (error) {
     logger.warn({ ...idsOf(member), error: error.message }, 'Reward roles failed')
   }
+}
+
+async function updateRewardRolesOrThrow({ guild, id }, settings, wasLowered) {
+  if (settings.rewards.length === 0) return
+  await runInOrder(`rewards ${guild.id} ${id}`, () =>
+    applyRewardRoles(guild, id, settings, wasLowered)
+  )
 }
 
 /**
@@ -155,12 +171,13 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
   const keep = settings.rewardMode === 'highestOnly' ? earned.slice(-1) : earned
   const outdated = wasLowered ? rewards.map(({ roleId }) => roleId) : earned
 
+  const failures = []
   const change = async (action, roleIds) => {
     for (const roleId of new Set(roleIds)) {
       try {
         await member.roles[action](roleId, 'Leveling')
       } catch (error) {
-        logger.warn({ ...context, roleId, action, error: error.message }, 'Reward role failed')
+        failures.push(`Could not ${action} role ${roleId}: ${error.message}`)
       }
     }
   }
@@ -173,6 +190,7 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
     'remove',
     outdated.filter((roleId) => current.includes(roleId) && !keep.includes(roleId))
   )
+  if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
 /**
@@ -470,6 +488,16 @@ registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
   if (!client.guilds.cache.has(guildId)) await MemberLevel.deleteMany({ guildId })
 })
 
+async function updateRewardRolesAfterWebsiteChange({ guildId, data }, client) {
+  const guild = client.guilds.cache.get(guildId)
+  if (!guild) return
+
+  const settings = await getLevelingAsync(guildId)
+  if (!settings.enabled) return
+  await updateRewardRolesOrThrow({ guild, id: data.userId }, settings, data.wasLowered)
+}
+registerJobHandler(WEBSITE_CHANGE_JOB_TYPE, updateRewardRolesAfterWebsiteChange)
+
 module.exports = {
   MAX_XP,
   UNAVAILABLE,
@@ -479,6 +507,7 @@ module.exports = {
   getLeaderboard,
   runLevelingCommand,
   changeXp,
+  changeLevel,
   resetXp,
   resetServer,
   removeOldRewardRoles,

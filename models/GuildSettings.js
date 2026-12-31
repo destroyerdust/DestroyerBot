@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const { MAX_LEVEL } = require('../utils/levelCurve')
 
 const logSettingsSchema = new mongoose.Schema({
   channelId: {
@@ -77,6 +78,7 @@ const levelingSettingsSchema = new mongoose.Schema(
       default: [],
     },
     rewardMode: { type: String, enum: ['keepAll', 'highestOnly'], default: 'keepAll' },
+    maxLevel: { type: Number, default: 500, min: 1, max: MAX_LEVEL },
   },
   { _id: false }
 )
