@@ -8,7 +8,10 @@ const MemberLevel = require('../models/MemberLevel')
 const { getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getCachedLevelingAsync } = require('./guildSettings')
+const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
+const JOB_TYPE = 'leveling-cleanup'
+const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_XP = 1_000_000_000
 const MAX_MESSAGE_LENGTH = 2000
 const MEMBERS_PER_REQUEST = 100 // Discord's limit
@@ -266,11 +269,27 @@ async function checkMembers(guild) {
 }
 
 /**
- * Catch up on a server the bot was added to, if it was there before
+ * Plan to delete a server's XP 30 days after the bot left
+ * @param {string} guildId
+ */
+async function handleGuildRemoved(guildId) {
+  if (!getConnectionStatus()) return
+  // One from an earlier time would run too soon
+  await cancelJobs({ type: JOB_TYPE, guildId })
+  await scheduleJob({
+    type: JOB_TYPE,
+    guildId,
+    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
+  })
+}
+
+/**
+ * Keep the XP of a server the bot was added to again, and catch up on its members
  * @param {import('discord.js').Guild} guild
  */
 async function handleGuildJoined(guild) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: JOB_TYPE, guildId: guild.id })
   await checkMembers(guild)
 }
 
@@ -280,15 +299,25 @@ async function handleGuildJoined(guild) {
  */
 async function catchUp(client) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
   for (const guildId of await MemberLevel.distinct('guildId')) {
     const guild = client.guilds.cache.get(guildId)
     try {
-      if (guild?.available) await checkMembers(guild)
+      if (guild) {
+        if (guild.available) await checkMembers(guild)
+        continue
+      }
+      const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
+      if (planned.length === 0) await handleGuildRemoved(guildId)
     } catch (error) {
       logger.warn({ guildId, error: error.message }, 'Could not catch up on leveling')
     }
   }
 }
+
+registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
+  if (!client.guilds.cache.has(guildId)) await MemberLevel.deleteMany({ guildId })
+})
 
 module.exports = {
   getLevelProgress,
@@ -296,6 +325,7 @@ module.exports = {
   handleJoin,
   handleUpdate,
   handleLeave,
+  handleGuildRemoved,
   handleGuildJoined,
   catchUp,
 }

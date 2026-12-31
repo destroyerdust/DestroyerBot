@@ -42,9 +42,11 @@ const {
   updateLevelingAsync,
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { runDueJobs, scheduleJob } = require('../utils/scheduler')
 const { catchUp, getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
+const ScheduledJob = require('../models/ScheduledJob')
 const { Client, MessageType, Partials, PermissionFlagsBits: Flags } = require('discord.js')
 const eventFiles = [
   'guildMemberAdd',
@@ -770,4 +772,84 @@ test('members who left while the bot was not in the server are hidden', { skip }
   client.emit('guildCreate', guild)
   await settled()
   assert.equal(await inGuild('40001'), false)
+})
+
+const DAY = 24 * 60 * 60 * 1000
+const jobs = () => ScheduledJob.find({ type: 'leveling-cleanup' }).sort({ guildId: 1 })
+const runCleanup = async () => {
+  await ScheduledJob.updateMany({}, { runAt: new Date(Date.now() - 1000) })
+  await runDueJobs(client)
+}
+const botLeaves = async () => {
+  client.actions.GuildDelete.handle({ id: GUILD })
+  await settled()
+}
+const isIn30Days = (job) => Math.abs(job.runAt - Date.now() - 30 * DAY) < 5000
+
+test('XP is deleted 30 days after the bot leaves, and settings are kept', { skip }, async () => {
+  await turnOn()
+  await giveXp(300)
+  await MemberLevel.create({ guildId: '1', userId: USER, xp: 50 })
+  await botLeaves()
+  const [job] = await jobs()
+  assert.ok(isIn30Days(job))
+  await runDueJobs(client)
+  assert.equal(await xpOf(), 300)
+  await runCleanup()
+  assert.equal(await xpOf(), null)
+  assert.equal(await MemberLevel.countDocuments({ guildId: '1' }), 1)
+  assert.equal((await getLevelingAsync(GUILD)).enabled, true)
+})
+
+test('the bot coming back cancels the cleanup', { skip }, async () => {
+  await giveXp(300)
+  await botLeaves()
+  guild = client.guilds._add(guildData(GUILD))
+  client.emit('guildCreate', guild)
+  await settled()
+  assert.deepEqual([(await jobs()).length, await inGuild()], [0, true])
+})
+
+test('a cleanup does nothing while the bot is in the server', { skip }, async () => {
+  await giveXp(300)
+  await botLeaves()
+  client.guilds._add(guildData(GUILD))
+  await runCleanup()
+  assert.equal(await xpOf(), 300)
+})
+
+test('the cleanup is planned even if the autorole step fails', { skip }, async (t) => {
+  await giveXp(300)
+  // Left over from an earlier time the bot left
+  await scheduleJob({ type: 'leveling-cleanup', guildId: GUILD, runAt: new Date() })
+  const fail = async () => {
+    throw new Error('MongoDB said no')
+  }
+  t.mock.method(ScheduledJob, 'deleteMany', fail, { times: 1 })
+  await botLeaves()
+  const planned = await jobs()
+  assert.equal(errors.length, 1)
+  assert.equal(planned.length, 1)
+  assert.ok(isIn30Days(planned[0]))
+})
+
+test('the startup check plans missing cleanups and cancels wrong ones', { skip }, async () => {
+  for (const guildId of ['1', '2', '3', GUILD]) {
+    await MemberLevel.create({ guildId, userId: USER, xp: 50 })
+  }
+  const soon = new Date(Date.now() + DAY)
+  const cleanup = (extra) => scheduleJob({ type: 'leveling-cleanup', runAt: soon, ...extra })
+  await cleanup({ guildId: '2' })
+  await cleanup({ guildId: '3', status: 'failed' })
+  await cleanup({ guildId: GUILD })
+  await catchUp(client)
+  const planned = await jobs()
+  assert.deepEqual(
+    planned.map((job) => [job.guildId, job.status, isIn30Days(job)]),
+    [
+      ['1', 'pending', true],
+      ['2', 'pending', false],
+      ['3', 'pending', true],
+    ]
+  )
 })

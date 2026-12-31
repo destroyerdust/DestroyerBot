@@ -45,7 +45,12 @@ stub('../utils/scheduler', {
 })
 
 // Has its own tests, with a real MongoDB
-stub('../utils/leveling', { handleJoin: noop, handleUpdate: noop, handleLeave: noop })
+stub('../utils/leveling', {
+  handleJoin: noop,
+  handleUpdate: noop,
+  handleLeave: noop,
+  handleGuildRemoved: noop,
+})
 
 let saved
 stub('../models/GuildSettings', { find: async () => [] })
