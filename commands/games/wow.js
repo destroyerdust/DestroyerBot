@@ -14,6 +14,7 @@ const logger = require('../../logger')
 // Blizzard API configuration
 const blizzardClientId = process.env.BLIZZARD_CLIENT_ID
 const blizzardClientSecret = process.env.BLIZZARD_CLIENT_SECRET
+const API_TIMEOUT_MS = 5000
 
 // Region choices for Discord command options
 const REGION_CHOICES = [
@@ -345,6 +346,7 @@ async function handleRealmCommand(interaction, region) {
     const realmResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/realm/${encodeURIComponent(realmSlug)}?namespace=dynamic-${region}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -392,6 +394,7 @@ async function handleRealmCommand(interaction, region) {
     const connectedRealmsResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/connected-realm/${connectedRealmId}?namespace=dynamic-${region}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -544,6 +547,7 @@ async function handleTokenCommand(interaction, region, version) {
     const tokenResponse = await fetch(
       `https://${region}.api.blizzard.com/data/wow/token/?namespace=${namespace}&locale=en_US`,
       {
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'User-Agent': 'DestroyerBot/1.0 (https://github.com/destroyerdust/DestroyerBot)',
@@ -668,6 +672,7 @@ async function getBlizzardAccessToken() {
   logger.debug('Initiating Blizzard API authentication request')
 
   const authResponse = await fetch('https://us.battle.net/oauth/token', {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',

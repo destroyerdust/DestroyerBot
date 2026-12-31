@@ -12,6 +12,7 @@ const {
 const miniAPI = process.env.MINI_API
 const ownerId = process.env.OWNER_ID
 const logger = require('../../logger')
+const API_TIMEOUT_MS = 5000
 
 /**
  * 3D printer status command module
@@ -41,6 +42,8 @@ module.exports = {
       })
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+
     // const data = await testGet();
     // console.log(data);
     // console.log(data.material);
@@ -50,7 +53,9 @@ module.exports = {
     // }
 
     const { temp_nozzle, temp_bed, material, progress, print_dur, project_name, time_est } =
-      await fetch(miniAPI).then((res) => res.json())
+      await fetch(miniAPI, { signal: AbortSignal.timeout(API_TIMEOUT_MS) }).then((res) =>
+        res.json()
+      )
 
     logger.info(secondsToDhms(time_est))
 
@@ -85,9 +90,7 @@ module.exports = {
         .setDescription('Not printing')
         .setThumbnail('https://cdn.prusa3d.com/content/images/product/original/2280.jpg')
     }
-    await interaction
-      .reply({ embeds: [statusEmbed], flags: MessageFlags.Ephemeral })
-      .then(() => logger.info('Reply sent.'))
+    await interaction.editReply({ embeds: [statusEmbed] }).then(() => logger.info('Reply sent.'))
   },
 }
 

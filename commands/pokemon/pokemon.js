@@ -12,11 +12,15 @@ const {
 } = require('discord.js')
 const logger = require('../../logger')
 const { Query } = require('@tcgdex/sdk')
-const { sdk, getSeriesCached, getLatestSetCached } = require('../../utils/pokemonApi')
+const {
+  sdk,
+  fetchWithTimeout,
+  getSeriesCached,
+  getLatestSetCached,
+} = require('../../utils/pokemonApi')
 
 const TIMEOUTS = {
   AUTOCOMPLETE: 2800, // Leave 200ms buffer for Discord's 3s limit
-  API_FETCH: 8000, // 8 second timeout for API calls
 }
 
 const FALLBACK = '—'
@@ -66,19 +70,6 @@ const summarizeCardCounts = (sets) =>
     },
     { total: 0, official: 0 }
   )
-
-/**
- * Wraps an SDK fetch call with timeout protection
- * @param {Promise} fetchPromise - The SDK fetch promise
- * @param {number} timeout - Timeout in milliseconds
- * @returns {Promise}
- */
-const fetchWithTimeout = (fetchPromise, timeout = TIMEOUTS.API_FETCH) => {
-  const timeoutPromise = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error('API fetch timeout')), timeout)
-  )
-  return Promise.race([fetchPromise, timeoutPromise])
-}
 
 const formatSetPreview = (sets) => {
   if (!sets || sets.length === 0) return FALLBACK
@@ -181,7 +172,7 @@ async function handleSearch(interaction) {
 
   logger.debug({ query, user: user.id }, 'Starting card search')
 
-  const results = await sdk.card.list(new Query().equal('name', query))
+  const results = await fetchWithTimeout(sdk.card.list(new Query().equal('name', query)))
 
   if (!results || results.length === 0) {
     logger.info({ query, user: user.id }, 'No results found')
@@ -190,7 +181,7 @@ async function handleSearch(interaction) {
     })
   }
 
-  const item = await sdk.card.get(results[0].id)
+  const item = await fetchWithTimeout(sdk.card.get(results[0].id))
   await sendCardEmbed(interaction, item, 'search')
 }
 
@@ -200,7 +191,7 @@ async function handleSearch(interaction) {
  */
 async function handleRandom(interaction) {
   sdk.cache.clear()
-  const item = await sdk.fetch('random', 'card')
+  const item = await fetchWithTimeout(sdk.fetch('random', 'card'))
 
   if (!item) {
     return interaction.editReply({
@@ -230,7 +221,7 @@ async function handleSeries(interaction) {
   }
 
   try {
-    seriesDetails = await sdk.fetch('series', seriesId)
+    seriesDetails = await fetchWithTimeout(sdk.fetch('series', seriesId))
     sets = seriesDetails?.sets ?? []
   } catch (error) {
     logger.warn({ error: error.message, seriesId, user: user.id }, 'Failed to fetch series details')
