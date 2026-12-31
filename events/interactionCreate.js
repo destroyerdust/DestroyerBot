@@ -2,6 +2,34 @@ const { MessageFlags, Events } = require('discord.js')
 const logger = require('../logger')
 const { hasCommandPermissionAsync } = require('../utils/guildSettings')
 
+/**
+ * Send a click, dropdown choice or form to the command named at the start of its custom ID,
+ * such as `rolemenu:<menuId>:<roleId>`
+ */
+async function routeComponent(interaction) {
+  const { client, customId, guildId, user } = interaction
+  // Without a colon, the command that sent the button is waiting for the click itself
+  if (!customId.includes(':')) return
+
+  const [prefix, ...args] = customId.split(':')
+  try {
+    const command = client.commands.get(prefix)
+    if (!command?.handleComponent) throw new Error('No command handles this custom ID')
+    await command.handleComponent(interaction, args)
+  } catch (error) {
+    const context = { customId, guildId, userId: user.id }
+    logger.error({ ...context, error: error.message, stack: error.stack }, 'Component error')
+    const answer = { content: 'Something went wrong. Try again.', flags: MessageFlags.Ephemeral }
+    try {
+      if (interaction.replied || interaction.deferred) await interaction.followUp(answer)
+      else await interaction.reply(answer)
+    } catch (replyError) {
+      // Any member can click, so an expired click must not stop the bot
+      logger.warn({ ...context, error: replyError.message }, 'Could not answer a component')
+    }
+  }
+}
+
 module.exports = {
   name: Events.InteractionCreate,
   once: false,
@@ -18,6 +46,11 @@ module.exports = {
       } catch (error) {
         logger.error({ error: error.message, stack: error.stack }, 'Autocomplete error')
       }
+      return
+    }
+
+    if (interaction.isMessageComponent() || interaction.isModalSubmit()) {
+      await routeComponent(interaction)
       return
     }
 

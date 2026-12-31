@@ -6,6 +6,7 @@ module.exports = {
   async execute(guild) {
     const logger = require('../logger')
     const { handleGuildJoined } = require('../utils/leveling')
+    const roleMenu = require('../utils/roleMenu')
     logger.info(`Joined new guild: ${guild.name} (${guild.id}) with ${guild.memberCount} members`)
 
     try {
@@ -14,6 +15,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error catching up on leveling in a new server'
+      )
+    }
+
+    try {
+      await roleMenu.handleGuildJoined(guild.id)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error keeping the role menus of a new server'
       )
     }
   },

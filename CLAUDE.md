@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler and leveling tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler, leveling and role menu tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -78,6 +78,7 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
    - Handle autocomplete requests via `command.autocomplete(interaction)`
    - **Permission Validation:** Check role-based permissions via `hasCommandPermissionAsync(guildId, commandName, member)` from `utils/guildSettings.js`
    - Execute command via `command.execute(interaction)`
+   - **Buttons, dropdowns and forms:** Call `command.handleComponent(interaction, args)` of the command named at the start of the `customId`. See "Buttons, Dropdowns and Forms"
 
 ### Data Persistence: Dual-Layer Architecture
 
@@ -173,6 +174,11 @@ module.exports = {
   // Optional: for dynamic option suggestions
   async autocomplete(interaction) {
     // Return autocomplete choices
+  },
+
+  // Optional: for buttons, dropdowns and forms. See "Buttons, Dropdowns and Forms"
+  async handleComponent(interaction, args) {
+    // Acknowledge within 3 seconds, then handle the click
   }
 }
 ```
@@ -315,10 +321,27 @@ Optional (feature-specific):
 - A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
 - Nothing runs while MongoDB is down. Due jobs run once it is back
 
+### Buttons, Dropdowns and Forms
+
+- `events/interactionCreate.js` splits the `customId` at `:`. The first part is the command name and the rest are the arguments, so `rolemenu:<menuId>:<roleId>` calls `handleComponent(interaction, [menuId, roleId])` in `commands/admin/rolemenu.js`
+- Keep all state in the database, so clicks still work after a restart
+- The router does not check command permissions, because anyone who sees a message can click it. Check access in the handler
+- An unknown prefix or an error in the handler is logged and gets a private reply
+- A `customId` without `:` is skipped. Use one only with `awaitMessageComponent`, as `/xp reset` does
+
+### Role Menus
+
+- Logic in `utils/roleMenu.js`, command in `commands/admin/rolemenu.js`. Menus are only in MongoDB (`models/RoleMenu.js`), without a JSON backup
+- The web panel (`DestroyerBot-web`) edits the same menus and posts them itself. Keep the model, `renderMenu` and `test/fixtures/roleMenuMessages.json` the same in both repos
+- A menu that changed since it was loaded can't be saved (`optimisticConcurrency`). Use `save()`, because `updateOne` skips this check
+- The post is drawn from the menu and never read back. Every click reads the menu from MongoDB and the member from Discord
+- Clicks of one member run one at a time, so fast clicks can't leave two roles in "one" mode
+- The job that deletes a server's menus is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
+
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole and then leveling at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling and then role menus at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
 - The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those

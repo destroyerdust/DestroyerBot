@@ -74,6 +74,21 @@ Give new members and bots their roles automatically with the `/autorole` command
 
 The bot needs the Manage Roles permission, and its own role must be above every role it gives out.
 
+### Role menus
+
+Members pick their own roles from a message with buttons or a dropdown. Picking a role again removes it.
+
+**Features:**
+
+- `/rolemenu create` makes a menu, `/rolemenu add-role` fills it and `/rolemenu post` posts it, or moves it to another channel
+- Buttons or a dropdown, for several roles or only one of them (`/rolemenu edit`)
+- An optional role that members need before they can use the menu
+- Edits change the posted message at once, in Discord or in the web panel
+- Up to 25 menus per server and 25 roles per menu
+- Menus are deleted 30 days after the bot leaves a server
+
+The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every role in a menu. `/rolemenu` is for members with Manage Roles, who can only add roles below their own highest role. If a menu has a role that is not below it, they can't post the menu or change its required role either.
+
 ### Leveling
 
 Members earn XP by chatting, gain levels and roles, and see where they stand. It is off by default.
@@ -183,6 +198,7 @@ An automated moderation logging system that tracks message activities in Discord
 - `/log` - Configure logging (channel, event toggles, status, test)
 - `/welcome` - Configure the welcome system (channel, message, toggle, status, test)
 - `/autorole` - Give new members roles automatically (status, toggle, add, remove, delay, restore)
+- `/rolemenu` - Let members pick their own roles (create, add-role, remove-role, edit, post, list, delete)
 
 #### Leveling
 

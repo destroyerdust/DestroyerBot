@@ -7,6 +7,7 @@ module.exports = {
     const logger = require('../logger')
     const { handleGuildRemoved } = require('../utils/autorole')
     const leveling = require('../utils/leveling')
+    const roleMenu = require('../utils/roleMenu')
     logger.info(`Left guild: ${guild.name} (${guild.id})`)
 
     try {
@@ -24,6 +25,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error planning the leveling cleanup of a server'
+      )
+    }
+
+    try {
+      await roleMenu.handleGuildRemoved(guild.id)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error planning the role menu cleanup of a server'
       )
     }
   },
