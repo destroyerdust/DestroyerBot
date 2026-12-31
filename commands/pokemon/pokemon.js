@@ -367,7 +367,6 @@ async function handleLatest(interaction) {
  */
 async function sendCardEmbed(interaction, item, source) {
   const user = interaction.user
-  const imageUrl = `${item.image}/high.webp`
 
   const embed = new EmbedBuilder()
     .setTitle(item.name)
@@ -375,10 +374,13 @@ async function sendCardEmbed(interaction, item, source) {
       item.set?.name ? `${item.set.name} • #${item.localId ?? FALLBACK}` : 'Pokemon TCG Card'
     )
     .setColor(0x5865f2)
-    .setImage(imageUrl)
     .setFooter({
       text: `ID: ${item.id} • Requested by ${user.username}`,
     })
+
+  if (item.image) {
+    embed.setImage(`${item.image}/high.webp`)
+  }
 
   // Add TCGPlayer pricing if available
   if (item.pricing?.tcgplayer) {
