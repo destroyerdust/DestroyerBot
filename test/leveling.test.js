@@ -196,7 +196,9 @@ function answerRequests() {
         d: {
           guild_id: d.guild_id,
           nonce: d.nonce,
-          members: d.user_ids.filter((id) => inDiscord.has(id)).map((id) => memberData(id)),
+          members: d.user_ids
+            .filter((id) => inDiscord.has(id))
+            .map((id) => memberData(id, has(id))),
           not_found: d.user_ids.filter((id) => !inDiscord.has(id)),
           chunk_index: 0,
           chunk_count: 1,
@@ -275,7 +277,10 @@ const xpOf = async (userId) => (await stored(userId))?.xp ?? null
 const giveXp = (xp, userId = USER, extra = {}) =>
   MemberLevel.create({ guildId: GUILD, userId, xp, ...extra })
 const rolesOf = (userId = USER) => (discordRoles.get(userId) ?? []).toSorted()
-const giveRoles = (roles, userId = USER) => guild.members.cache.get(userId)._patch({ roles })
+const giveRoles = (roles, userId = USER) => {
+  discordRoles.set(userId, roles)
+  guild.members.cache.get(userId)._patch({ roles })
+}
 async function leave(userId = USER) {
   client.actions.GuildMemberRemove.handle({ guild_id: GUILD, user: { id: userId } }, { status: 0 })
   await settled()
@@ -484,6 +489,13 @@ test('messages that arrive together lose no XP and level up once', { skip }, asy
   await settled()
   assert.deepEqual([await MemberLevel.countDocuments(), await xpOf(), errors], [1, 240, []])
   assert.deepEqual(levelUps(), [[CHAT, `<@${USER}> reached level 1!`]])
+})
+
+test('without a cooldown, a message saved after a later one still counts', { skip }, async () => {
+  await earn(10)
+  await giveXp(10, USER, { lastXpAt: new Date(Date.now() + 1000) })
+  await say()
+  assert.equal(await xpOf(), 20)
 })
 
 test('XP stops at one billion', { skip }, async () => {
@@ -1489,7 +1501,10 @@ test('/xp reset for the whole server deletes all XP and reward roles', { skip },
   await giveXp(500, '399', { inGuild: false })
   // Members the bot has not seen since it started
   const unseen = Array.from({ length: 120 }, (_, i) => String(40_000 + i))
-  for (const id of unseen) inDiscord.add(id)
+  for (const id of unseen) {
+    inDiscord.add(id)
+    discordRoles.set(id, ['1'])
+  }
   await MemberLevel.insertMany(unseen.map((userId) => ({ guildId: GUILD, userId, xp: 100 })))
   giveRoles(['1', '2'])
   giveRoles(['1', '6'], ADMIN)
@@ -1502,7 +1517,8 @@ test('/xp reset for the whole server deletes all XP and reward roles', { skip },
   assert.equal(await MemberLevel.countDocuments({ guildId: GUILD }), 0)
   assert.equal(await MemberLevel.countDocuments({ guildId: '1' }), 1)
   assert.deepEqual([rolesOf(USER), rolesOf(ADMIN)], [[], []])
-  assert.equal(discordRoles.has(OWNER), false, 'never reached a reward level')
+  assert.deepEqual(rolesOf(OWNER), ['3'], 'never reached a reward level')
+  assert.ok(unseen.every((id) => rolesOf(id).length === 0))
   assert.deepEqual(chunkRequests, [100, 22])
   assert.deepEqual(errors, [])
 })

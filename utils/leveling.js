@@ -51,7 +51,8 @@ function changeMember(ids, fields) {
 
 /**
  * Add XP for a message, unless the member is still in the cooldown.
- * The cooldown is not part of the filter, because an upsert would then insert a second document.
+ * The cooldown is not part of the filter, because the upsert would then try to insert a second
+ * document and fail on the unique index.
  * @returns {Promise<{before: number, after: number}>} The XP before and after
  */
 async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
