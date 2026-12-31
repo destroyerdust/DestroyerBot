@@ -191,7 +191,7 @@ Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.
 ### Command Development
 
 1. **Command Naming:** `command.data.name` must be unique across all commands (loader uses this as Collection key)
-2. **Guild vs Global Commands:** Commands with `.setContexts([1])` (InteractionContextType.Guild) are deployed globally; all commands are deployed to guilds specified in `GUILD_IDS` env var
+2. **Guild vs Global Commands:** Commands whose contexts include `InteractionContextType.BotDM` (`1`) are also deployed globally; all commands are deployed to guilds specified in `GUILD_IDS` env var
 3. **Ephemeral Replies:** Use `{ flags: MessageFlags.Ephemeral }` for private user responses (permissions errors, sensitive info)
 4. **Embeds for Rich Output:** Use EmbedBuilder for formatted responses (see `commands/utility/help.js`)
 
@@ -265,7 +265,7 @@ Optional (feature-specific):
 ### Deploy Script Logic (deploy-commands.js)
 
 - Discovers commands via `getCommandFiles()` recursive scan
-- **Global detection:** Checks if `command.data.contexts?.includes(1)` (InteractionContextType.Guild)
+- **Global detection:** Checks if `command.data.contexts?.includes(1)` (`InteractionContextType.BotDM`; `Guild` is `0`)
 - Deploys to all guilds in `GUILD_IDS` + deploys global commands application-wide
 - Validates `data` and `execute` properties exist before deployment
 
