@@ -309,6 +309,12 @@ async function handleLeave(member) {
   )
 }
 
+/**
+ * Get members from Discord, not from the cache
+ * @param {import('discord.js').Guild} guild
+ * @param {string[]} userIds
+ * @returns {Promise<Map<string, import('discord.js').GuildMember>>} Without the ones who left
+ */
 async function fetchMembers(guild, userIds) {
   const members = new Map()
   for (let i = 0; i < userIds.length; i += MEMBERS_PER_REQUEST) {
@@ -502,6 +508,8 @@ module.exports = {
   MAX_XP,
   UNAVAILABLE,
   getChannelProblem,
+  fillPlaceholdersOnce,
+  fetchMembers,
   getLevelProgress,
   getRank,
   getLeaderboard,

@@ -240,7 +240,8 @@ async function getSlowQueries(limit = 10) {
     const profileCollection = db.collection('system.profile')
 
     const slowQueries = await profileCollection
-      .find({ millis: { $gt: 100 } }) // Queries slower than 100ms
+      // Slower than 100ms. The result is logged, and members' birthdays must not be
+      .find({ millis: { $gt: 100 }, ns: { $not: /\.birthdays$/ } })
       .sort({ ts: -1 })
       .limit(limit)
       .toArray()
