@@ -111,7 +111,7 @@ async function findMenu(guildId, menuId) {
 
 /**
  * Change the member's roles
- * @returns {Promise<{content: string, menu?: Object}>} The answer, and the menu if its post needs a redraw
+ * @returns {Promise<{content: string, redraw?: boolean}>} The answer, and whether to draw the post again
  */
 async function applyClick(interaction, menuId, pickedIds) {
   const { guild, user } = interaction
@@ -135,13 +135,11 @@ async function applyClick(interaction, menuId, pickedIds) {
 
   const menuRoleIds = menu.roles.map(({ roleId }) => roleId)
   if (pickedIds.some((id) => !menuRoleIds.includes(id))) {
-    return { content: 'That role is no longer in this menu.', menu }
+    return { content: 'That role is no longer in this menu.', redraw: true }
   }
   if (pickedIds.some((id) => !guild.roles.cache.has(id))) {
-    return {
-      content: 'That role no longer exists.',
-      menu: await saveWithoutDeletedRoles(guild, menu),
-    }
+    await saveWithoutDeletedRoles(guild, menu)
+    return { content: 'That role no longer exists.', redraw: true }
   }
 
   const { remove, add } = planRoleChange({
@@ -170,7 +168,7 @@ async function applyClick(interaction, menuId, pickedIds) {
   return {
     content: changes.filter(Boolean).join(' '),
     // Discord keeps a member's last choice selected until the dropdown is drawn again
-    menu: interaction.isStringSelectMenu() ? menu : undefined,
+    redraw: interaction.isStringSelectMenu(),
   }
 }
 
@@ -191,7 +189,6 @@ async function saveWithoutDeletedRoles(guild, menu) {
     // An admin changed the menu at this moment. The next click tries again
     if (error.name !== 'VersionError') throw error
   }
-  return menu
 }
 
 /**
@@ -204,7 +201,7 @@ async function handleClick(interaction, [menuId, roleId]) {
   await interaction.deferUpdate()
   const pickedIds = interaction.isStringSelectMenu() ? interaction.values : [roleId]
 
-  const { content, menu } = await runInOrder(`role menu click ${guild.id} ${user.id}`, () =>
+  const { content, redraw } = await runInOrder(`role menu click ${guild.id} ${user.id}`, () =>
     applyClick(interaction, menuId, pickedIds)
   )
   await interaction.followUp({
@@ -212,9 +209,11 @@ async function handleClick(interaction, [menuId, roleId]) {
     flags: MessageFlags.Ephemeral,
     allowedMentions: { parse: [] },
   })
-  if (!menu) return
+  if (!redraw) return
   try {
-    await interaction.editReply(renderMenu(menu))
+    // An admin may have changed the menu since the click read it
+    const menu = await findMenu(guild.id, menuId)
+    if (menu) await interaction.editReply(renderMenu(menu))
   } catch (error) {
     logger.warn({ guildId: guild.id, menuId, error: error.message }, 'Could not redraw a role menu')
   }

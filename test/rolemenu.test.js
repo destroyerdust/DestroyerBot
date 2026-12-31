@@ -438,6 +438,16 @@ test('a dropdown toggles every picked role, and is drawn again', { skip }, async
   assert.deepEqual(redrawn.components, renderMenu(menu).components)
 })
 
+test('a dropdown choice does not put an older menu back on the post', { skip }, async () => {
+  const menu = await createMenu({ style: 'dropdown' })
+  refuse = async (call) => {
+    if (call.startsWith('put')) await changeElsewhere(menu)
+  }
+  await click(`rolemenu:${menu.id}`, { values: ['1'] })
+  const [redrawn] = replies.filter(({ isEdit }) => isEdit)
+  assert.equal(redrawn.embeds[0].title, 'Web')
+})
+
 test('"one" mode swaps the role', { skip }, async () => {
   const menu = await createMenu({ mode: 'one' })
   memberRoles.set(USER, ['1', '7'])
