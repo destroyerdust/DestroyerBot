@@ -31,11 +31,20 @@ function toDiscordEmoji(emoji) {
  * Check that Discord accepts an emoji on a button or in a dropdown
  * @param {import('discord.js').Guild} guild
  * @param {string} emoji
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
-function isUsableEmoji(guild, emoji) {
+async function isUsableEmoji(guild, emoji) {
   const { id } = toDiscordEmoji(emoji)
-  if (id) return guild.emojis.cache.has(id)
+  if (id) {
+    try {
+      // The cache misses emoji that changed since the bot started, because the bot doesn't get those events
+      await guild.emojis.fetch(id, { force: true })
+      return true
+    } catch (error) {
+      if (error.code === RESTJSONErrorCodes.UnknownEmoji) return false
+      throw error
+    }
+  }
   // Some keyboards leave out the last character, which asks for the coloured version
   return [emoji, `${emoji}\uFE0F`].some((text) => STANDARD_EMOJI.test(text))
 }
@@ -106,7 +115,8 @@ async function findMenu(guildId, menuId) {
  */
 async function applyClick(interaction, menuId, pickedIds) {
   const { guild, user } = interaction
-  if (!getConnectionStatus()) return { content: UNAVAILABLE }
+  // During a Discord outage the role list is empty, and every role would look deleted
+  if (!getConnectionStatus() || !guild.available) return { content: UNAVAILABLE }
 
   let menu
   try {

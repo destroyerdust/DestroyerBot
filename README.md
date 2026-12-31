@@ -87,7 +87,7 @@ Members pick their own roles from a message with buttons or a dropdown. Picking 
 - Up to 25 menus per server and 25 roles per menu
 - Menus are deleted 30 days after the bot leaves a server
 
-The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every role in a menu. `/rolemenu` is for members with Manage Roles, who can only add roles below their own highest role.
+The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every role in a menu. `/rolemenu` is for members with Manage Roles, who can only add roles below their own highest role. If a menu has a role that is not below it, they can't post the menu or change its required role either.
 
 ### Leveling
 

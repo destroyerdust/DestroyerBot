@@ -76,6 +76,7 @@ let running
 let calls
 let posts
 let memberRoles
+let emojis
 let replies
 let acknowledgements
 let refuse
@@ -125,7 +126,11 @@ function answerRequests() {
     if (!posts.has(id)) throw discordError(RESTJSONErrorCodes.UnknownMessage)
     return posts.get(id)
   }
-  respond('get', ([, , , userId]) => memberData(userId))
+  respond('get', ([, , kind, id]) => {
+    if (kind === 'members') return memberData(id)
+    if (!emojis.has(id)) throw discordError(RESTJSONErrorCodes.UnknownEmoji)
+    return { id, name: 'car', roles: [], animated: false }
+  })
   respond('put', ([, , , userId, , roleId]) => {
     memberRoles.set(userId, [...new Set([...(memberRoles.get(userId) ?? []), roleId])])
   })
@@ -169,6 +174,7 @@ beforeEach(async () => {
     [BOT, ['10']],
     [ADMIN, ['6']],
   ])
+  emojis = new Set([EMOJI])
   replies = []
   acknowledgements = []
   refuse = () => null
@@ -192,7 +198,7 @@ function startBot() {
       channel(LOCKED, deny(Flags.SendMessages)),
       channel(NO_EMBEDS, deny(Flags.EmbedLinks)),
     ],
-    emojis: [{ id: EMOJI, name: 'car', roles: [], animated: false }],
+    emojis: [],
     roles: [
       role(GUILD, 0, {
         permissions: String(Flags.ViewChannel | Flags.SendMessages | Flags.EmbedLinks),
@@ -615,6 +621,47 @@ test('only roles below the bot and the admin can be added', { skip }, async () =
   assert.equal(await add('7'), TOO_HIGH)
   assert.deepEqual(await roleIdsOf(menu), [])
   assert.equal(await add('7', OWNER), 'Added <@&7> to Games.')
+})
+
+test('an admin cannot open a menu that has a role above their own', { skip }, async () => {
+  const TOO_HIGH =
+    "This menu has a role that isn't below your own highest role, so you can't change who can use it."
+  const menu = await createMenu({ roles: ['1', '7'], requiredRoleId: '11' })
+  const target = { menu: menu.id }
+  for (const [subcommand, values] of [
+    ['edit', { 'clear-required-role': true }],
+    ['edit', { 'required-role': '6', title: 'Mine' }],
+    ['post', { channel: CHAT }],
+  ]) {
+    assert.equal(await say(subcommand, { ...target, ...values }), TOO_HIGH)
+  }
+  const { title, requiredRoleId } = await load(menu)
+  assert.deepEqual([title, requiredRoleId, posts.size], ['Games', '11', 0])
+
+  assert.equal(await say('edit', { ...target, title: 'New', 'required-role': '11' }), 'Saved New.')
+  assert.equal(await say('post', { ...target, channel: CHAT }, OWNER), `Posted New in <#${CHAT}>.`)
+  await say('remove-role', { ...target, role: '7' })
+  assert.equal(await say('edit', { ...target, 'clear-required-role': true }), 'Saved New.')
+})
+
+test('nothing is dropped while the server is unavailable', { skip }, async () => {
+  const menu = await createMenu()
+  guild.available = false
+  guild.roles.cache.clear()
+  assert.equal(await click(`rolemenu:${menu.id}:1`), UNAVAILABLE)
+  assert.equal(await say('edit', { menu: menu.id, title: 'New' }), UNAVAILABLE)
+  assert.deepEqual(await roleIdsOf(menu), ['1', '2', '3'])
+})
+
+test('emoji are checked with Discord, not with the cache', { skip }, async () => {
+  const menu = await createMenu({ roles: [] })
+  const add = () => say('add-role', { menu: menu.id, role: '1', emoji: `<:car:${EMOJI}>` })
+  emojis.clear()
+  assert.equal(await add(), BAD_EMOJI)
+  emojis.add(EMOJI) // Uploaded after the bot started
+  assert.match(await add(), /^Added/)
+  emojis.clear()
+  assert.equal(await add(), BAD_EMOJI)
 })
 
 test('adding a role again changes its label or emoji', { skip }, async () => {

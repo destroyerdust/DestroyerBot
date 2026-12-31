@@ -35,6 +35,8 @@ const CONFIRM_MS = 60 * 1000
 const LIMIT_REACHED = "You've reached the limit of 25."
 const NO_SUCH_MENU = "That menu doesn't exist. Pick one from the list."
 const BAD_EMOJI = "I can't use that emoji. Pick a standard one or one from this server."
+const MENU_TOO_HIGH =
+  "This menu has a role that isn't below your own highest role, so you can't change who can use it."
 const cantPostIn = (channelId) => `I can't post in <#${channelId}>. Check my permissions there.`
 
 /** Explain why Discord refused a post, or return undefined for other errors */
@@ -77,17 +79,30 @@ function getSettingsProblem(guild, { title, requiredRoleId }) {
   if (requiredRoleId === guild.id) return "The required role can't be @everyone."
 }
 
+/** Check that every role is below the admin's own highest role. The server owner can pick any role */
+const outranks = ({ guild, member }, roleIds) =>
+  guild.ownerId === member.id ||
+  roleIds.every((id) => member.roles.highest.comparePositionTo(guild.roles.cache.get(id)) > 0)
+
+// Otherwise an admin could open a menu that a higher admin made, and click it to get a higher role
+const canOpen = (interaction, menu) =>
+  outranks(
+    interaction,
+    menu.roles.map(({ roleId }) => roleId)
+  )
+
 /** Subcommands that change one menu. They get the menu from the `menu` option */
 const menuSubcommands = {
-  async 'add-role'({ guild, member, options }, menu) {
+  async 'add-role'(interaction, menu) {
+    const { guild, options } = interaction
     const role = options.getRole('role')
     const label = options.getString('label')?.trim()
     const emoji = options.getString('emoji')?.trim()
     if (getRoleProblem(guild, role.id)) return CANT_GIVE
-    if (guild.ownerId !== member.id && member.roles.highest.comparePositionTo(role) <= 0) {
+    if (!outranks(interaction, [role.id])) {
       return 'You can only pick roles below your own highest role.'
     }
-    if (emoji && !isUsableEmoji(guild, emoji)) return BAD_EMOJI
+    if (emoji && !(await isUsableEmoji(guild, emoji))) return BAD_EMOJI
 
     const existing = menu.roles.find(({ roleId }) => roleId === role.id)
     if (existing) {
@@ -109,7 +124,8 @@ const menuSubcommands = {
     return saveAndSync(guild, menu, `Removed ${role} from ${menu.title}.`)
   },
 
-  async edit({ guild, options }, menu) {
+  async edit(interaction, menu) {
+    const { guild, options } = interaction
     const settings = readSettings(options)
     if (options.getBoolean('clear-required-role')) {
       if (settings.requiredRoleId) return 'Pick a required role or clear it, not both.'
@@ -119,13 +135,16 @@ const menuSubcommands = {
     const problem = getSettingsProblem(guild, settings)
     if (problem) return problem
     menu.set(settings)
+    if (menu.isModified('requiredRoleId') && !canOpen(interaction, menu)) return MENU_TOO_HIGH
     return saveAndSync(guild, menu, `Saved ${menu.title}.`)
   },
 
-  async post({ guild, options }, menu) {
+  async post(interaction, menu) {
+    const { guild, options } = interaction
     const { id } = options.getChannel('channel')
     const channel = guild.channels.cache.get(id)
     if (menu.roles.length === 0) return 'Add at least one role before posting this menu.'
+    if (!canOpen(interaction, menu)) return MENU_TOO_HIGH
     if (!canPostIn(guild, channel)) return cantPostIn(id)
     const wasPosted = Boolean(menu.messageId)
     try {
@@ -339,7 +358,8 @@ module.exports = {
 
     let answer = UNAVAILABLE
     try {
-      if (getConnectionStatus()) answer = await run(interaction)
+      // During a Discord outage the role list is empty, and every role would look deleted
+      if (getConnectionStatus() && guild.available) answer = await run(interaction)
     } catch (error) {
       if (error.name === 'VersionError') {
         answer = 'Someone else just changed this menu. Try again.'
