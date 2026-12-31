@@ -321,6 +321,7 @@ Optional (feature-specific):
 - A failing job is retried 3 times, then marked `failed` and logged
 - A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
 - Nothing runs while MongoDB is down. Due jobs run once it is back
+- Jobs of a server that Discord marks as unavailable wait until it is back, without using up retries
 
 ### Buttons, Dropdowns and Forms
 

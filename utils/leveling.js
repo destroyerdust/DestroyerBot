@@ -171,12 +171,13 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
   const keep = settings.rewardMode === 'highestOnly' ? earned.slice(-1) : earned
   const outdated = wasLowered ? rewards.map(({ roleId }) => roleId) : earned
 
+  const failures = []
   const change = async (action, roleIds) => {
     for (const roleId of new Set(roleIds)) {
       try {
         await member.roles[action](roleId, 'Leveling')
       } catch (error) {
-        logger.warn({ ...context, roleId, action, error: error.message }, 'Reward role failed')
+        failures.push(`Could not ${action} role ${roleId}: ${error.message}`)
       }
     }
   }
@@ -189,6 +190,7 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
     'remove',
     outdated.filter((roleId) => current.includes(roleId) && !keep.includes(roleId))
   )
+  if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
 /**
@@ -489,7 +491,6 @@ registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
 async function updateRewardRolesAfterWebsiteChange({ guildId, data }, client) {
   const guild = client.guilds.cache.get(guildId)
   if (!guild) return
-  if (!guild.available) throw new Error('The server is unavailable')
 
   const settings = await getLevelingAsync(guildId)
   if (!settings.enabled) return

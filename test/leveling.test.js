@@ -1931,9 +1931,27 @@ test('a website change waits while the server is unavailable', { skip }, async (
   await giveXp(800)
   await changeOnWebsite(false)
   guild.available = false
-  await runDueJobs(client)
+  for (let i = 0; i < 5; i++) await runCleanup()
   assert.deepEqual([rolesOf(), await jobsLeft()], [[], 1])
   guild.available = true
+  await runCleanup()
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['1', '2', '3'], 0])
+})
+
+test('a website change is tried again when Discord refuses a role change', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  giveRoles(['6'])
+  await giveXp(800)
+  await changeOnWebsite(true)
+  const { put, delete: remove } = client.rest
+  const fail = async () => {
+    throw new Error('Discord said no')
+  }
+  client.rest.put = async (route) => (route.endsWith('/1') ? fail() : put(route))
+  client.rest.delete = fail
+  await runDueJobs(client)
+  assert.deepEqual([rolesOf(), await jobsLeft()], [['2', '3', '6'], 1])
+  Object.assign(client.rest, { put, delete: remove })
   await runCleanup()
   assert.deepEqual([rolesOf(), await jobsLeft()], [['1', '2', '3'], 0])
 })
