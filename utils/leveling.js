@@ -386,6 +386,7 @@ registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
 
 module.exports = {
   UNAVAILABLE,
+  getChannelProblem,
   getLevelProgress,
   getRank,
   getLeaderboard,

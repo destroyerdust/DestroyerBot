@@ -56,7 +56,7 @@ const {
   Partials,
   PermissionFlagsBits: Flags,
 } = require('discord.js')
-const commands = ['utility/rank', 'utility/leaderboard'].map((file) =>
+const commands = ['utility/rank', 'utility/leaderboard', 'admin/leveling'].map((file) =>
   require(`../commands/${file}`)
 )
 const eventFiles = [
@@ -317,8 +317,8 @@ function startCommand(path, values = {}, userId = ADMIN) {
       if (member) resolved.members[value] = rest
     }
     if (type === OptionType.Role) {
-      const { name, position, managed } = guild.roles.cache.get(value)
-      resolved.roles[value] = { id: value, name, position, managed }
+      const { name, rawPosition, managed } = guild.roles.cache.get(value)
+      resolved.roles[value] = { id: value, name, position: rawPosition, managed }
     }
     if (type === OptionType.Channel) resolved.channels[value] = { id: value, type: 0 }
     return { name: key, type, value }
@@ -1026,4 +1026,326 @@ test('/rank and /leaderboard say when MongoDB is down', async () => {
     await assertPrivate(UNAVAILABLE, '/rank')
     await assertPrivate(UNAVAILABLE, '/leaderboard')
   })
+})
+
+// Name, type and limits of every option, in a short form
+const optionsOf = (path) => {
+  const [name, subcommand] = path.split(' ')
+  const json = client.commands.get(name).data.toJSON()
+  const { options } = subcommand ? json.options.find((option) => option.name === subcommand) : json
+  return options.map((option) =>
+    [
+      option.name,
+      OptionType[option.type],
+      option.required ? 'required' : 'optional',
+      option.min_value ?? option.min_length,
+      option.max_value ?? option.max_length,
+      option.choices?.map(({ name, value }) => `${name}=${value}`).join(),
+      option.channel_types?.join(),
+    ]
+      .filter((part) => part !== undefined)
+      .join(' ')
+  )
+}
+const MANAGE_GUILD = String(Flags.ManageGuild)
+const settings = () => getLevelingAsync(GUILD)
+
+test('/rank, /leaderboard and /leveling have the right options and access', () => {
+  assert.deepEqual(
+    client.commands.map(({ data }) => [
+      data.name,
+      data.contexts,
+      data.default_member_permissions ?? null,
+    ]),
+    [
+      ['rank', [0], null],
+      ['leaderboard', [0], null],
+      ['leveling', [0], MANAGE_GUILD],
+    ]
+  )
+  assert.deepEqual(optionsOf('rank'), ['user User optional'])
+  assert.deepEqual(optionsOf('leaderboard'), ['page Integer optional 1'])
+  const subcommands = client.commands.get('leveling').data.toJSON().options
+  assert.deepEqual(
+    subcommands.map(({ name }) => [name, ...optionsOf(`leveling ${name}`)]),
+    [
+      ['status'],
+      ['toggle', 'enabled Boolean required'],
+      [
+        'xp',
+        'min Integer optional 1 1000',
+        'max Integer optional 1 1000',
+        'cooldown Integer optional 0 3600',
+      ],
+      [
+        'announce',
+        'mode String required current channel=current,fixed channel=fixed,off=off',
+        'channel Channel optional 0',
+      ],
+      ['message', 'content String required 1 2000'],
+      [
+        'exclude-channel',
+        'action String required add=add,remove=remove',
+        'channel Channel required 0',
+      ],
+      ['exclude-role', 'action String required add=add,remove=remove', 'role Role required'],
+      ['reward-set', 'level Integer required 1 500', 'role Role required'],
+      ['reward-remove', 'level Integer required 1 500'],
+      ['reward-mode', 'mode String required keep all=keepAll,highest only=highestOnly'],
+    ]
+  )
+})
+
+test('/leveling toggle turns XP on and off at once', { skip }, async () => {
+  await say()
+  await assertPrivate('Leveling enabled.', '/leveling toggle', { enabled: true })
+  await say()
+  const earned = await xpOf()
+  assert.ok(earned >= 15 && earned <= 25)
+  await assertPrivate('Leveling disabled.', '/leveling toggle', { enabled: false })
+  await say({ userId: ADMIN })
+  assert.equal(await xpOf(ADMIN), null)
+})
+
+test('/leveling xp changes only what is given', { skip }, async () => {
+  const numbers = async () => {
+    const { xpMin, xpMax, cooldownSeconds } = await settings()
+    return [xpMin, xpMax, cooldownSeconds]
+  }
+  const done = (range, cooldown) =>
+    `Members earn ${range} XP per message, with a ${cooldown} second cooldown.`
+  await assertPrivate(done('10 to 25', 60), '/leveling xp', { min: 10 })
+  await assertPrivate(done('10 to 40', 90), '/leveling xp', { max: 40, cooldown: 90 })
+  assert.deepEqual(await numbers(), [10, 40, 90])
+  await assertPrivate('Members earn 40 XP per message, without a cooldown.', '/leveling xp', {
+    min: 40,
+    cooldown: 0,
+  })
+
+  const tooHigh = "Minimum XP can't be higher than maximum XP."
+  await assertPrivate(tooHigh, '/leveling xp', { min: 41 })
+  await assertPrivate(tooHigh, '/leveling xp', { max: 39 })
+  await assertPrivate(tooHigh, '/leveling xp', { min: 100, max: 50 })
+  await assertPrivate('Give at least one of min, max or cooldown.', '/leveling xp')
+  assert.deepEqual(await numbers(), [40, 40, 0])
+})
+
+test('/leveling xp checks against a change just made in the web panel', { skip }, async () => {
+  await say() // Fills the cache
+  await changeInPanel({ xpMin: 30, xpMax: 50 })
+  await assertPrivate("Minimum XP can't be higher than maximum XP.", '/leveling xp', { max: 25 })
+})
+
+test('/leveling announce sets the mode, and fixed needs a channel', { skip }, async () => {
+  const saved = async () => {
+    const { announceMode, announceChannelId } = await settings()
+    return [announceMode, announceChannelId]
+  }
+  await assertPrivate('Pick a channel for level-up messages.', '/leveling announce', {
+    mode: 'fixed',
+  })
+  assert.deepEqual(await saved(), ['current', null])
+  await assertPrivate(`Level-up messages go to <#${LEVELS}>.`, '/leveling announce', {
+    mode: 'fixed',
+    channel: LEVELS,
+  })
+  assert.deepEqual(await saved(), ['fixed', LEVELS])
+  await assertPrivate('Level-up messages are off.', '/leveling announce', { mode: 'off' })
+  assert.equal((await saved())[0], 'off')
+  await assertPrivate(
+    'Level-up messages go to the channel the member is chatting in.',
+    '/leveling announce',
+    { mode: 'current' }
+  )
+  assert.equal((await saved())[0], 'current')
+})
+
+test('/leveling message is trimmed and can not be blank', { skip }, async () => {
+  await assertPrivate('Level-up message saved.', '/leveling message', { content: '  Well done! ' })
+  assert.equal((await settings()).message, 'Well done!')
+  await assertPrivate("The message can't be empty.", '/leveling message', { content: '   ' })
+  assert.equal((await settings()).message, 'Well done!')
+})
+
+test(
+  '/leveling exclude-channel and exclude-role keep a list without doubles',
+  { skip },
+  async () => {
+    const change = (action, extra) =>
+      'channel' in extra
+        ? ['/leveling exclude-channel', { action, ...extra }]
+        : ['/leveling exclude-role', { action, ...extra }]
+    for (const [extra, mention, field, id] of [
+      [{ channel: CHAT }, `<#${CHAT}>`, 'excludedChannelIds', CHAT],
+      [{ role: '6' }, '<@&6>', 'excludedRoleIds', '6'],
+    ]) {
+      await assertPrivate(`${mention} no longer earns XP.`, ...change('add', extra))
+      await assertPrivate(`${mention} is already excluded.`, ...change('add', extra))
+      assert.deepEqual((await settings())[field], [id])
+      await assertPrivate(`${mention} earns XP again.`, ...change('remove', extra))
+      await assertPrivate(`${mention} isn't excluded.`, ...change('remove', extra))
+      assert.deepEqual((await settings())[field], [])
+    }
+  }
+)
+
+test('exclusions stop at 25, not counting deleted ones', { skip }, async () => {
+  const roleIds = Array.from({ length: 25 }, (_, i) => String(2000 + i))
+  for (const id of roleIds) guild.roles._add(role(id, 1))
+  await updateLevelingAsync(GUILD, { excludedRoleIds: roleIds })
+  const add = ['/leveling exclude-role', { action: 'add', role: '1' }]
+  await assertPrivate('You can exclude up to 25 roles. Remove one first.', ...add)
+  guild.roles.cache.delete('2000')
+  await assertPrivate('<@&1> no longer earns XP.', ...add)
+  assert.deepEqual((await settings()).excludedRoleIds, [...roleIds.slice(1), '1'])
+})
+
+test('/leveling reward-set links one role per level, in level order', { skip }, async () => {
+  const set = (level, roleId) => ['/leveling reward-set', { level, role: roleId }]
+  await assertPrivate('Members get <@&2> at level 10.', ...set(10, '2'))
+  await assertPrivate('Members get <@&1> at level 5.', ...set(5, '1'))
+  await assertPrivate('Members get <@&3> at level 10.', ...set(10, '3'))
+  const rewards = [
+    { level: 5, roleId: '1' },
+    { level: 10, roleId: '3' },
+  ]
+  assert.deepEqual((await settings()).rewards, rewards)
+
+  await assertPrivate('Level 7 has no reward.', '/leveling reward-remove', { level: 7 })
+  assert.deepEqual((await settings()).rewards, rewards)
+  await assertPrivate('Level 5 no longer has a reward.', '/leveling reward-remove', { level: 5 })
+  assert.deepEqual((await settings()).rewards, rewards.slice(1))
+})
+
+test('/leveling reward-set refuses roles that can not be given', { skip }, async () => {
+  const cannotGive = "I can't give out that role. Move my role above it, or pick another."
+  const tooHigh = 'You can only pick roles below your own highest role.'
+  const set = (roleId, userId) => ['/leveling reward-set', { level: 1, role: roleId }, userId]
+  for (const id of ['11', '10', '4', GUILD]) await assertPrivate(cannotGive, ...set(id, OWNER))
+  await assertPrivate(cannotGive, ...set('11'))
+  await assertPrivate(tooHigh, ...set('6'))
+  assert.deepEqual((await settings()).rewards, [])
+  await assertPrivate('Members get <@&6> at level 1.', ...set('6', OWNER))
+})
+
+test('/leveling reward-set stops at 25 rewards, but can replace one', { skip }, async () => {
+  const rewards = Array.from({ length: 25 }, (_, i) => ({ level: i + 1, roleId: '1' }))
+  await updateLevelingAsync(GUILD, { rewards })
+  await assertPrivate('You can have up to 25 rewards. Remove one first.', '/leveling reward-set', {
+    level: 26,
+    role: '2',
+  })
+  await assertPrivate('Members get <@&2> at level 25.', '/leveling reward-set', {
+    level: 25,
+    role: '2',
+  })
+})
+
+test('/leveling reward-mode changes the mode', { skip }, async () => {
+  await assertPrivate('Members keep only their highest reward role.', '/leveling reward-mode', {
+    mode: 'highestOnly',
+  })
+  assert.equal((await settings()).rewardMode, 'highestOnly')
+  await assertPrivate('Members keep all their reward roles.', '/leveling reward-mode', {
+    mode: 'keepAll',
+  })
+  assert.equal((await settings()).rewardMode, 'keepAll')
+})
+
+test('/leveling status shows every setting, also ones from the web panel', { skip }, async () => {
+  await command('/leveling status')
+  await changeInPanel({
+    enabled: true,
+    xpMin: 5,
+    xpMax: 9,
+    cooldownSeconds: 30,
+    announceMode: 'fixed',
+    announceChannelId: LEVELS,
+    message: 'Nice, {user}',
+    excludedChannelIds: [CHAT],
+    excludedRoleIds: ['6'],
+    rewards: [{ level: 5, roleId: '1' }],
+    rewardMode: 'highestOnly',
+  })
+  const reply = await command('/leveling status')
+  assert.equal(reply.isPrivate, true)
+  assert.deepEqual(values(reply), {
+    Status: 'Enabled',
+    'XP per message': '5 to 9',
+    Cooldown: '30 s',
+    'Level-up messages': `<#${LEVELS}>`,
+    'Reward mode': 'Highest only',
+    'Excluded channels': `<#${CHAT}>`,
+    'Excluded roles': '<@&6>',
+  })
+  assert.equal(
+    reply.embed.description,
+    '**Rewards**\nLevel 5: <@&1>\n\n**Level-up message**\nNice, {user}'
+  )
+})
+
+test('/leveling status flags everything that does not work', { skip }, async () => {
+  const deny = { id: GUILD, type: 0, allow: '0', deny: String(Flags.SendMessages) }
+  guild.channels.cache.get(LEVELS)._patch({ permission_overwrites: [deny] })
+  await updateLevelingAsync(GUILD, {
+    announceMode: 'fixed',
+    announceChannelId: LEVELS,
+    excludedChannelIds: ['998'],
+    excludedRoleIds: ['997'],
+    rewards: [
+      { level: 1, roleId: '999' },
+      { level: 2, roleId: '4' },
+      { level: 3, roleId: '11' },
+    ],
+  })
+  const reply = await command('/leveling status')
+  assert.equal(values(reply)['Level-up messages'], `<#${LEVELS}> (doesn't let me post)`)
+  assert.equal(values(reply)['Excluded channels'], '<#998> (was deleted)')
+  assert.equal(values(reply)['Excluded roles'], '<@&997> (was deleted)')
+  assert.match(reply.embed.description, /Level 1: <@&999> \(was deleted\)/)
+  assert.match(reply.embed.description, /Level 2: <@&4> \(is managed/)
+  assert.match(reply.embed.description, /Level 3: <@&11> \(is not below my role\)/)
+
+  await updateLevelingAsync(GUILD, { announceChannelId: '996' })
+  guild.roles.cache.get('10').permissions = guild.roles.cache.get('1').permissions
+  const broken = await command('/leveling status')
+  assert.equal(values(broken)['Level-up messages'], '<#996> (was deleted)')
+  assert.match(broken.embed.description, /I don't have Manage Roles/)
+})
+
+test('/leveling status fits in an embed with every list full', { skip }, async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => String(10n ** 19n + BigInt(i)))
+  for (const id of ids) guild.roles._add(role(id, 1, { managed: true }))
+  await updateLevelingAsync(GUILD, {
+    message: 'x'.repeat(2000),
+    announceMode: 'fixed',
+    announceChannelId: ids[0],
+    excludedChannelIds: ids,
+    excludedRoleIds: ids.map((id) => `2${id.slice(1)}`),
+    rewards: ids.map((roleId, i) => ({ level: 476 + i, roleId })),
+  })
+  guild.roles.cache.get('10').permissions = guild.roles.cache.get('1').permissions
+  const { embed } = await command('/leveling status')
+  assert.ok(embed.description.length <= 4096)
+  assert.ok(embed.fields.every(({ value }) => value.length <= 1024))
+  assert.ok(embedLength(embed) <= 6000)
+  for (const id of ids) assert.ok(embed.description.includes(id))
+})
+
+test('/leveling says when MongoDB is down, and changes nothing', async () => {
+  if (!skip) await turnOn()
+  await whileMongoIsDown(async () => {
+    await assertPrivate(UNAVAILABLE, '/leveling status')
+    await assertPrivate(UNAVAILABLE, '/leveling toggle', { enabled: false })
+  })
+  if (!skip) assert.equal((await settings()).enabled, true)
+})
+
+test('/leveling does not report a failed save as success', { skip }, async (t) => {
+  await turnOn()
+  t.mock.method(GuildSettings, 'findOneAndUpdate', async () => {
+    throw new Error('MongoDB said no')
+  })
+  await assertPrivate(UNAVAILABLE, '/leveling toggle', { enabled: false })
+  assert.deepEqual([(await settings()).enabled, storedBackup().enabled], [true, true])
 })
