@@ -8,47 +8,86 @@ const {
   EmbedBuilder,
   MessageFlags,
   InteractionContextType,
+  embedLength,
 } = require('discord.js')
 const BOT_OWNER_ID = process.env.OWNER_ID
 const logger = require('../../logger')
 
 /**
- * Command category mappings with emojis and descriptions
- * @type {Object.<string, {emoji: string, description: string}>}
+ * Command groups in display order, matching the DestroyerBot website
+ * @type {Array<{category: string, emoji: string, subcategories: Array<{name: string, commands: string[]}>}>}
  */
-const CATEGORY_INFO = {
-  Utility: {
-    emoji: '🛠️',
-    description: 'General utility commands for information and bot management',
+const COMMAND_GROUPS = [
+  {
+    category: 'Server info',
+    emoji: 'ℹ️',
+    subcategories: [
+      { name: 'Server and channels', commands: ['server-info', 'channel-info'] },
+      { name: 'Members', commands: ['user-info', 'avatar-info'] },
+      { name: 'Roles', commands: ['role-info', 'role-list'] },
+    ],
   },
-  Moderation: {
+  {
+    category: 'Management',
     emoji: '🛡️',
-    description: 'Server moderation and administrative tools',
+    subcategories: [
+      { name: 'Members and messages', commands: ['kick', 'setnick', 'clean'] },
+      { name: 'Logs and welcome', commands: ['log', 'welcome'] },
+      { name: 'Command access', commands: ['permission', 'togglecommand'] },
+    ],
   },
-  Weather: {
-    emoji: '🌤️',
-    description: 'Weather information and forecasts',
-  },
-  Games: {
+  {
+    category: 'Games',
     emoji: '🎮',
-    description: 'Gaming-related commands and utilities',
+    subcategories: [
+      { name: 'World of Warcraft', commands: ['rio', 'wow'] },
+      { name: 'Cards and dice', commands: ['pokemon', 'archidekt', 'roll'] },
+    ],
   },
-  Hardware: {
-    emoji: '⚙️',
-    description: 'Hardware monitoring and control commands',
+  {
+    category: 'Utility',
+    emoji: '🛠️',
+    subcategories: [
+      { name: 'Bot', commands: ['help', 'ping', 'bot-stats'] },
+      { name: 'Weather', commands: ['weather'] },
+      { name: 'Owner only', commands: ['3d-print-status'] },
+    ],
   },
-  Pokemon: {
-    emoji: '🐾',
-    description: 'Pokemon-related information and tools',
-  },
-  Admin: {
-    emoji: '👑',
-    description: 'Administrative commands (restricted access)',
-  },
-  Other: {
-    emoji: '📋',
-    description: 'Miscellaneous commands',
-  },
+]
+
+const USAGE_TIPS = {
+  name: '💡 Usage Tips',
+  value: [
+    '• **Slash Commands**: Start with `/` and select from the autocomplete menu',
+    '• **Permissions**: Some commands require specific roles or server ownership',
+    '• **Context**: Commands work in both servers and direct messages (where applicable)',
+    '• **Help**: Each command shows its own help when you start typing it',
+  ].join('\n'),
+  inline: false,
+}
+
+/**
+ * Build the fields for one group, splitting lists that exceed the 1024-character field limit
+ * @param {string} title - Field title without the command count
+ * @param {number} count - Number of commands in the group
+ * @param {string[]} lines - Formatted command lines
+ * @returns {import('discord.js').APIEmbedField[]}
+ */
+function buildFields(title, count, lines) {
+  const chunks = []
+  for (const line of lines) {
+    const last = chunks.length - 1
+    if (last >= 0 && chunks[last].length + 1 + line.length <= 1024) {
+      chunks[last] += `\n${line}`
+    } else {
+      chunks.push(line)
+    }
+  }
+  return chunks.map((value, index) => ({
+    name: index === 0 ? `${title} (${count})` : `${title} (continued)`,
+    value,
+    inline: false,
+  }))
 }
 
 /**
@@ -95,71 +134,39 @@ module.exports = {
     )
 
     try {
-      // Comprehensive command categorization
-      const commandCategories = {
-        // Utility commands
-        ping: 'Utility',
-        'server-info': 'Utility',
-        'user-info': 'Utility',
-        'bot-stats': 'Utility',
-        'avatar-info': 'Utility',
-        'channel-info': 'Utility',
-        'role-info': 'Utility',
-        'role-list': 'Utility',
-        clean: 'Utility',
-        help: 'Utility',
-
-        // Moderation commands
-        kick: 'Moderation',
-        setnick: 'Moderation',
-
-        // Weather commands
-        weather: 'Weather',
-
-        // Game commands
-        rio: 'Games',
-        wow: 'Games',
-        roll: 'Games',
-        archidekt: 'Games',
-
-        // Hardware commands
-        '3d-print-status': 'Hardware',
-
-        // Pokemon commands
-        pokemon: 'Pokemon',
-
-        // Admin commands
-        permission: 'Admin',
-        log: 'Admin',
-        welcome: 'Admin',
-        togglecommand: 'Admin',
-      }
-
-      // Group commands by category with dynamic discovery
-      const categories = {}
-      let totalCommands = 0
-
       // Check if user is bot owner for restricted commands
       const isBotOwner = interaction.user.id === BOT_OWNER_ID
 
-      // Process registered commands
+      // Format each visible command, keyed by name
+      const commandLines = new Map()
       client.commands.forEach((command, name) => {
         // Skip 3d-print-status command for non-owners
         if (name === '3d-print-status' && !isBotOwner) {
           return
         }
 
-        totalCommands++
-        const category = commandCategories[name] || 'Other'
-
-        if (!categories[category]) {
-          categories[category] = []
-        }
-
-        // Format command with description
         const description = command.data.description || 'No description available'
-        categories[category].push(`\`/${name}\`: ${description}`)
+        commandLines.set(name, `\`/${name}\`: ${description}`)
       })
+      const totalCommands = commandLines.size
+
+      // Take each group's commands in display order; whatever is left over belongs in "Other"
+      const groupedFields = []
+      const shownCategories = new Set()
+      for (const { category, emoji, subcategories } of COMMAND_GROUPS) {
+        for (const { name, commands } of subcategories) {
+          const lines = commands
+            .filter((cmd) => commandLines.has(cmd))
+            .map((cmd) => commandLines.get(cmd))
+          if (lines.length === 0) continue
+
+          commands.forEach((cmd) => commandLines.delete(cmd))
+          shownCategories.add(category)
+          groupedFields.push(...buildFields(`${emoji} ${category}: ${name}`, lines.length, lines))
+        }
+      }
+      const otherLines = [...commandLines.values()]
+      if (otherLines.length > 0) shownCategories.add('Other')
 
       // Build help embed with modern EmbedBuilder API
       const embed = new EmbedBuilder()
@@ -174,76 +181,22 @@ module.exports = {
         })
         .setTimestamp()
 
-      // Sort categories for consistent display order
-      const categoryOrder = [
-        'Utility',
-        'Moderation',
-        'Weather',
-        'Games',
-        'Hardware',
-        'Pokemon',
-        'Admin',
-        'Other',
-      ]
-
-      // Add each category as a field
-      categoryOrder.forEach((categoryName) => {
-        const commands = categories[categoryName]
-        if (commands && commands.length > 0) {
-          const categoryInfo = CATEGORY_INFO[categoryName] || CATEGORY_INFO.Other
-          const commandList = commands.join('\n')
-
-          // Split long command lists into multiple fields if needed
-          if (commandList.length > 1024) {
-            // Split into chunks of approximately 900 characters to leave room for formatting
-            const chunks = []
-            let currentChunk = ''
-
-            commands.forEach((cmd) => {
-              if ((currentChunk + '\n' + cmd).length > 900) {
-                if (currentChunk) chunks.push(currentChunk)
-                currentChunk = cmd
-              } else {
-                currentChunk += (currentChunk ? '\n' : '') + cmd
-              }
-            })
-
-            if (currentChunk) chunks.push(currentChunk)
-
-            // Add each chunk as a separate field
-            chunks.forEach((chunk, index) => {
-              const fieldName =
-                index === 0
-                  ? `${categoryInfo.emoji} ${categoryName} (${commands.length})`
-                  : `${categoryInfo.emoji} ${categoryName} (continued)`
-
-              embed.addFields({
-                name: fieldName,
-                value: chunk,
-                inline: false,
-              })
-            })
-          } else {
-            embed.addFields({
-              name: `${categoryInfo.emoji} ${categoryName} (${commands.length})`,
-              value: commandList,
-              inline: false,
-            })
-          }
-        }
-      })
-
-      // Add usage tips
-      embed.addFields({
-        name: '💡 Usage Tips',
-        value: [
-          '• **Slash Commands**: Start with `/` and select from the autocomplete menu',
-          '• **Permissions**: Some commands require specific roles or server ownership',
-          '• **Context**: Commands work in both servers and direct messages (where applicable)',
-          '• **Help**: Each command shows its own help when you start typing it',
-        ].join('\n'),
-        inline: false,
-      })
+      // "Other" is the only group that can grow, so trim it if the embed would exceed Discord's limits
+      let fields
+      let hidden = 0
+      do {
+        const lines = otherLines.slice(0, otherLines.length - hidden)
+        if (hidden > 0) lines.push(`…and ${hidden} more`)
+        fields = [
+          ...groupedFields,
+          ...buildFields('📋 Other', otherLines.length, lines),
+          USAGE_TIPS,
+        ]
+      } while (
+        (fields.length > 25 || embedLength({ ...embed.data, fields }) > 6000) &&
+        ++hidden <= otherLines.length
+      )
+      embed.addFields(fields)
 
       // Send the help embed
       await interaction.reply({
@@ -255,7 +208,7 @@ module.exports = {
         {
           requestedBy: interaction.user.username,
           totalCommands,
-          categoriesCount: Object.keys(categories).length,
+          categoriesCount: shownCategories.size,
           embedSent: true,
           ephemeral: true,
         },
