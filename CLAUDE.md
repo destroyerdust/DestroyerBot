@@ -44,6 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
+# The scheduler tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -107,6 +108,13 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     enabled: Boolean,
     channelId: String,
     message: String
+  },
+  autorole: {
+    enabled: Boolean,
+    roleIds: [roleIds],
+    botRoleIds: [roleIds],
+    delayMinutes: Number,
+    restoreEnabled: Boolean
   },
   timestamps: { createdAt, updatedAt }
 }
@@ -179,7 +187,7 @@ module.exports = {
 }
 ```
 
-Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberRemove.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
 
 ### Database Query Patterns
 
@@ -284,6 +292,22 @@ Optional (feature-specific):
 - Migration script: `utils/migrateToMongoDB.js`
 - Checks for existing data in MongoDB before migrating
 - Preserves JSON file as backup even after migration
+
+### Scheduled Jobs
+
+- `utils/scheduler.js` runs work that must survive a restart. Jobs are stored in MongoDB (`models/ScheduledJob.js`)
+- A feature calls `registerJobHandler(type, handler)` once and `scheduleJob({ type, guildId, runAt, data })` for each job. `cancelJobs(filter)` deletes jobs
+- Due jobs are checked at startup and every 30 seconds. One atomic update claims a job, so two checks never run it at the same time
+- A failing job is retried 3 times, then marked `failed` and logged
+- A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
+- Nothing runs while MongoDB is down. Due jobs run once it is back
+
+### Autorole
+
+- Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
+- The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
+- Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
+- The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those
 
 ### Message Logging System
 

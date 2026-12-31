@@ -42,6 +42,17 @@ const welcomeSettingsSchema = new mongoose.Schema({
   },
 })
 
+const autoroleSettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    roleIds: { type: [String], default: [] },
+    botRoleIds: { type: [String], default: [] },
+    delayMinutes: { type: Number, default: 0, min: 0, max: 10080 },
+    restoreEnabled: { type: Boolean, default: false },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -60,6 +71,7 @@ const guildSettingsSchema = new mongoose.Schema(
     },
     logs: logSettingsSchema,
     welcome: welcomeSettingsSchema,
+    autorole: autoroleSettingsSchema,
   },
   {
     timestamps: true, // Adds createdAt and updatedAt

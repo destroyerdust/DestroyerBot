@@ -78,6 +78,7 @@ async function migrateSettings() {
             messageDelete:
               settings.logMessageDelete !== undefined ? settings.logMessageDelete : true,
           },
+          autorole: settings.autorole,
         })
 
         await guildSettings.save()
