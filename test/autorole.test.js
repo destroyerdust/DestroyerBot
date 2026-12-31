@@ -255,6 +255,17 @@ test('a delayed job uses the current settings, and does nothing once autorole is
   assert.deepEqual(given(), [['3']])
 })
 
+test('a delayed job waits if the member returned and has not accepted the rules', async () => {
+  settings.delayMinutes = 10
+  await join()
+  await runWaitingJob(memberData(USER, [], { pending: true }))
+  assert.deepEqual(given(), [])
+  await acceptRules()
+  assert.deepEqual([given(), jobs.length], [[], 1])
+  await runWaitingJob()
+  assert.deepEqual(given(), [['1', '2']])
+})
+
 test('leaving cancels the job, and a job for a missing member ends quietly', async () => {
   settings.delayMinutes = 10
   await join()
