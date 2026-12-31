@@ -10,6 +10,7 @@ const { getLevelingAsync } = require('../../utils/guildSettings')
 const {
   MAX_XP,
   UNAVAILABLE,
+  changeLevel,
   changeXp,
   getLevelProgress,
   removeOldRewardRoles,
@@ -29,10 +30,16 @@ const addMemberOptions = (subcommand, minAmount) =>
     .addIntegerOption((option) =>
       option
         .setName('amount')
-        .setDescription('How much XP')
+        .setDescription('How much XP, or how many levels')
         .setRequired(true)
         .setMinValue(minAmount)
         .setMaxValue(MAX_XP)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('unit')
+        .setDescription('What the amount counts (default: XP)')
+        .addChoices({ name: 'XP', value: 'xp' }, { name: 'Levels', value: 'levels' })
     )
 
 async function confirmServerReset(interaction) {
@@ -91,17 +98,20 @@ async function confirmServerReset(interaction) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('xp')
-    .setDescription('Change the XP of members')
+    .setDescription('Change the XP and levels of members')
     .setContexts(InteractionContextType.Guild)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((subcommand) =>
-      addMemberOptions(subcommand.setName('add').setDescription('Give a member XP'), 1)
+      addMemberOptions(subcommand.setName('add').setDescription('Give a member XP or levels'), 1)
     )
     .addSubcommand((subcommand) =>
-      addMemberOptions(subcommand.setName('remove').setDescription('Take XP from a member'), 1)
+      addMemberOptions(
+        subcommand.setName('remove').setDescription('Take XP or levels from a member'),
+        1
+      )
     )
     .addSubcommand((subcommand) =>
-      addMemberOptions(subcommand.setName('set').setDescription("Set a member's XP"), 0)
+      addMemberOptions(subcommand.setName('set').setDescription("Set a member's XP or level"), 0)
     )
     .addSubcommand((subcommand) =>
       subcommand
@@ -136,7 +146,16 @@ module.exports = {
       }
 
       if (!member) return reply(`${user.username} isn't in this server.`)
-      const { before, after } = await changeXp(member, action, options.getInteger('amount'))
+      const amount = options.getInteger('amount')
+      const isLevels = options.getString('unit') === 'levels'
+      if (isLevels && action === 'set' && amount > settings.maxLevel) {
+        return reply(
+          `The maximum level you can set is ${settings.maxLevel}. Change it with \`/leveling max-level\`.`
+        )
+      }
+      const { before, after } = isLevels
+        ? await changeLevel(member, action, amount, settings.maxLevel)
+        : await changeXp(member, action, amount)
       const { level } = getLevelProgress(after)
       // Before the roles, because those can take longer than Discord waits for a reply
       await reply(
