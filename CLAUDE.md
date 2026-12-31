@@ -39,6 +39,15 @@ bun stop
 
 # Format code
 bun run format
+
+# Lint (ESLint)
+bun run lint
+
+# Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
+bun run test
+
+# Check the bot's JavaScript files for syntax errors (creates no build output)
+bun run build
 ```
 
 ### Running Individual Commands
