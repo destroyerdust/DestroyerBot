@@ -329,6 +329,7 @@ Optional (feature-specific):
 - Unlike the other settings, reads and writes throw while MongoDB is down, so commands can say so. Commands use `getLevelingAsync`, and messages use `getCachedLevelingAsync`, which is up to 30 seconds old
 - Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time
 - Give and remove reward roles one ID at a time, after autorole in the same listener. discord.js sends the full role list for arrays, which can undo a role that was just given
+- `updateRewardRoles` runs one update at a time per member, with the roles read from Discord and the XP from MongoDB. The discord.js cache misses role changes that Discord has not reported back yet
 - The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System

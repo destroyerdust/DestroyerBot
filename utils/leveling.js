@@ -1,7 +1,7 @@
 const { MessageFlags, PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
-const { getRoleProblem } = require('./autorole')
+const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
@@ -87,24 +87,49 @@ async function resetXp(ids) {
   return (await MemberLevel.findOneAndDelete(ids))?.xp ?? 0
 }
 
+const lastRewardUpdates = new Map()
+
 /**
- * Give a member the reward roles of their level, and remove the ones that no longer fit.
- * Roles change one at a time, because discord.js sends the full role list for several,
- * which could undo a role that autorole just gave.
+ * Give a member the reward roles of their current XP, and remove the ones that no longer fit.
+ * Updates of one member run one after another.
  * @param {import('discord.js').GuildMember} member
- * @param {number} level
  * @param {Object} settings - Leveling settings
  * @param {boolean} [wasLowered] - Also remove roles above the level. Otherwise those are kept,
  * because someone may have given them by hand
  */
-async function updateRewardRoles(member, level, settings, wasLowered = false) {
+async function updateRewardRoles(member, settings, wasLowered = false) {
   if (settings.rewards.length === 0) return
-  const { guild } = member
-  const context = { guildId: guild.id, userId: member.id }
+  const key = `${member.guild.id}:${member.id}`
+  const update = Promise.resolve(lastRewardUpdates.get(key))
+    .then(() => applyRewardRoles(member.guild, member.id, settings, wasLowered))
+    .catch((error) =>
+      logger.warn(
+        { guildId: member.guild.id, userId: member.id, error: error.message },
+        'Reward roles failed'
+      )
+    )
+  lastRewardUpdates.set(key, update)
+  await update
+  if (lastRewardUpdates.get(key) === update) lastRewardUpdates.delete(key)
+}
+
+/**
+ * Roles change one at a time, because discord.js sends the full role list for several,
+ * which could undo a role that autorole just gave.
+ */
+async function applyRewardRoles(guild, userId, settings, wasLowered) {
+  const context = { guildId: guild.id, userId }
   if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) {
     logger.warn(context, 'Reward roles skipped: the bot has no Manage Roles permission')
     return
   }
+
+  // The cache misses role changes that Discord has not reported back yet
+  const member = await fetchMember(guild, userId)
+  if (!member) return
+  const { level } = getLevelProgress(
+    (await MemberLevel.findOne({ guildId: guild.id, userId }))?.xp ?? 0
+  )
 
   const rewards = settings.rewards
     .filter(({ roleId }) => {
@@ -126,14 +151,14 @@ async function updateRewardRoles(member, level, settings, wasLowered = false) {
       }
     }
   }
-  const has = (roleId) => member.roles.cache.has(roleId)
+  const current = [...member.roles.cache.keys()]
   await change(
     'add',
-    keep.filter((roleId) => !has(roleId))
+    keep.filter((roleId) => !current.includes(roleId))
   )
   await change(
     'remove',
-    outdated.filter((roleId) => has(roleId) && !keep.includes(roleId))
+    outdated.filter((roleId) => current.includes(roleId) && !keep.includes(roleId))
   )
 }
 
@@ -207,10 +232,7 @@ async function handleMessage(message) {
   const { before, after } = await awardXp({ guildId: guild.id, userId: author.id }, settings)
   const { level } = getLevelProgress(after)
   if (level === getLevelProgress(before).level) return
-  await Promise.all([
-    announceLevel(message, level, settings),
-    updateRewardRoles(member, level, settings),
-  ])
+  await Promise.all([announceLevel(message, level, settings), updateRewardRoles(member, settings)])
 }
 
 /**
@@ -228,7 +250,7 @@ async function handleJoin(member) {
   if (!stored || member.pending) return
 
   const settings = await getCachedLevelingAsync(guildId)
-  if (settings.enabled) await updateRewardRoles(member, getLevelProgress(stored.xp).level, settings)
+  if (settings.enabled) await updateRewardRoles(member, settings)
 }
 
 /**
@@ -345,9 +367,8 @@ async function removeOldRewardRoles(guild, stored, settings) {
   const userIds = stored
     .filter(({ xp }) => getLevelProgress(xp).level >= lowest)
     .map(({ userId }) => userId)
-  for (const [userId, member] of await fetchMembers(guild, userIds)) {
-    const earnedSinceReset = (await MemberLevel.findOne({ guildId: guild.id, userId }))?.xp ?? 0
-    await updateRewardRoles(member, getLevelProgress(earnedSinceReset).level, settings, true)
+  for (const member of (await fetchMembers(guild, userIds)).values()) {
+    await updateRewardRoles(member, settings, true)
   }
 }
 

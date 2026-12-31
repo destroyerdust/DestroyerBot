@@ -124,7 +124,7 @@ module.exports = {
       if (action === 'reset') {
         if ((await resetXp(ids)) === 0) return reply(`${user.username} hasn't earned any XP yet.`)
         await reply(`The XP of ${user.username} was reset.`)
-        if (member) await updateRewardRoles(member, 0, settings, true)
+        if (member) await updateRewardRoles(member, settings, true)
         return
       }
 
@@ -135,7 +135,7 @@ module.exports = {
       await reply(
         `${user.username} now has ${after.toLocaleString('en-US')} XP and is level ${level}.`
       )
-      await updateRewardRoles(member, level, settings, after < before)
+      await updateRewardRoles(member, settings, after < before)
     })
   },
 }

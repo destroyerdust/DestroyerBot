@@ -54,6 +54,7 @@ const {
   MessageType,
   Partials,
   PermissionFlagsBits: Flags,
+  RESTJSONErrorCodes,
 } = require('discord.js')
 const commands = ['utility/rank', 'utility/leaderboard', 'admin/leveling', 'admin/xp'].map((file) =>
   require(`../commands/${file}`)
@@ -165,6 +166,15 @@ function answerRequests() {
   const has = (userId) =>
     discordRoles.get(userId) ?? [...(guild.members.cache.get(userId)?._roles ?? [])]
   const parts = (route) => route.split('/').slice(4)
+  client.rest.get = async (route) => {
+    const [userId] = parts(route)
+    const known = guild.members.cache.get(userId)
+    if (!known && !inDiscord.has(userId)) {
+      throw Object.assign(new Error('Unknown Member'), { code: RESTJSONErrorCodes.UnknownMember })
+    }
+    const { username, bot } = known?.user ?? {}
+    return memberData(userId, has(userId), { username, bot, pending: known?.pending })
+  }
   client.rest.put = async (route) => {
     const [userId, , roleId] = parts(route)
     change(userId, [...new Set([...has(userId), roleId])])
@@ -1417,6 +1427,66 @@ test('/xp updates reward roles without a level-up message', { skip }, async () =
   await command('/xp reset', { user: USER })
   assert.deepEqual(rolesOf(), [])
   assert.deepEqual(posts, [])
+})
+
+test('lowering XP while reward roles are being given leaves none behind', { skip }, async () => {
+  await earn(800, { rewards: REWARDS })
+  const { put } = client.rest
+  let finishGrant
+  const grantMayFinish = new Promise((resolve) => (finishGrant = resolve))
+  const grantStarted = new Promise((resolve) => {
+    client.rest.put = async (route) => {
+      if (route.endsWith('/2')) {
+        resolve()
+        await grantMayFinish
+      }
+      return put(route)
+    }
+  })
+  receive()
+  await grantStarted
+  startCommand('/xp set', { user: USER, amount: 0 })
+  while (replies.length === 0) await new Promise(setImmediate)
+  finishGrant()
+  await settled()
+  assert.deepEqual(rolesOf(), [])
+})
+
+test('lowering XP removes a role that the bot has not seen yet', { skip }, async () => {
+  memberUpdatesArrive = false
+  await earn(100, { rewards: REWARDS })
+  await say()
+  assert.deepEqual(rolesOf(), ['1'])
+  await command('/xp set', { user: USER, amount: 0 })
+  assert.deepEqual(rolesOf(), [])
+})
+
+test('a level-up gives no roles if the XP was lowered in the meantime', { skip }, async (t) => {
+  await earn(800, { rewards: REWARDS })
+  const { findOneAndUpdate } = MemberLevel
+  let finishAward
+  const awardMayFinish = new Promise((resolve) => (finishAward = resolve))
+  const awardSaved = new Promise((resolve) => {
+    t.mock.method(
+      MemberLevel,
+      'findOneAndUpdate',
+      async (...args) => {
+        const before = await findOneAndUpdate.apply(MemberLevel, args)
+        resolve()
+        await awardMayFinish
+        return before
+      },
+      { times: 1 }
+    )
+  })
+  receive()
+  await awardSaved
+  startCommand('/xp set', { user: USER, amount: 0 })
+  while (replies.length === 0) await new Promise(setImmediate)
+  finishAward()
+  await settled()
+  assert.equal(await xpOf(), 0)
+  assert.deepEqual(rolesOf(), [])
 })
 
 test('/xp add keeps a higher reward role that was given by hand', { skip }, async () => {
