@@ -41,7 +41,8 @@ const {
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const { runDueJobs, scheduleJob } = require('../utils/scheduler')
-const { catchUp, getLevelProgress, startCatchingUp } = require('../utils/leveling')
+const { startCatchingUp } = require('../utils/catchUp')
+const { catchUp, getLevelProgress } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
@@ -1103,17 +1104,61 @@ test('the startup check gives no roles to members who stayed', { skip }, async (
   assert.deepEqual(rolesOf(), [], 'a moderator removed them')
 })
 
-test('the startup check runs once MongoDB is back', { skip }, async (t) => {
-  await turnOn()
-  await giveXp(100)
-  guild.members.cache.delete(USER)
-  inDiscord.delete(USER)
+function stopCatchingUpAfter(t) {
   const before = mongoose.connection.listeners('connected')
   t.after(() => {
     for (const listener of mongoose.connection.listeners('connected')) {
       if (!before.includes(listener)) mongoose.connection.off('connected', listener)
     }
   })
+}
+
+test(
+  'rules accepted while MongoDB is down count for autorole once it is back',
+  { skip },
+  async (t) => {
+    stopCatchingUpAfter(t)
+    await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
+    await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
+    await giveXp(100)
+    await join({ pending: true })
+    memberUpdatesArrive = false
+    await whileMongoIsDown(async () => {
+      await startCatchingUp(client)
+      await acceptRules()
+    })
+    assert.deepEqual(rolesOf(), [])
+    const autorole = holdCalls(t, client.rest, 'patch')
+    mongoose.connection.emit('connected')
+    await autorole.started
+    await waitForOverlap()
+    autorole.release()
+    await waitForOverlap()
+    assert.deepEqual(rolesOf(), ['1', '2'], 'autorole did not undo the reward role')
+  }
+)
+
+test(
+  'the members of a server that restores roles are loaded once MongoDB is back',
+  { skip },
+  async (t) => {
+    stopCatchingUpAfter(t)
+    await updateAutoroleAsync(GUILD, { restoreEnabled: true })
+    const fetch = t.mock.method(guild.members, 'fetch', async () => guild.members.cache)
+    await whileMongoIsDown(() => startCatchingUp(client))
+    assert.equal(fetch.mock.callCount(), 0)
+    mongoose.connection.emit('connected')
+    await waitForOverlap()
+    assert.equal(fetch.mock.callCount(), 1)
+  }
+)
+
+test('the startup check runs once MongoDB is back', { skip }, async (t) => {
+  stopCatchingUpAfter(t)
+  await turnOn()
+  await giveXp(100)
+  guild.members.cache.delete(USER)
+  inDiscord.delete(USER)
   await whileMongoIsDown(() => startCatchingUp(client))
   assert.equal(await inGuild(), true)
   mongoose.connection.emit('connected')

@@ -200,7 +200,7 @@ module.exports = {
 }
 ```
 
-Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+Events in `events/` directory: `clientReady.js`, `guildAvailable.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
 
 ### Database Query Patterns
 
@@ -318,6 +318,7 @@ Optional (feature-specific):
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
+- `utils/catchUp.js` runs autorole and then leveling at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
 - The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those
