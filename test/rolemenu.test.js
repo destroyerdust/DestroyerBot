@@ -615,6 +615,18 @@ async function answerDelete(menu, customId, whileOpen = noop) {
   await settled()
 }
 
+test('the delete question tells menus with the same title apart', { skip }, async () => {
+  const menu = await posted()
+  const draft = await createMenu({ roles: ['1'] })
+  await answerDelete(menu, 'rolemenu-delete-cancel')
+  assert.match(
+    replies[0].content,
+    new RegExp(`^This deletes Games \\(3 roles, posted in <#${CHAT}>\\)`)
+  )
+  await answerDelete(draft, 'rolemenu-delete-cancel')
+  assert.match(replies[0].content, /^This deletes Games \(1 role, not posted\)/)
+})
+
 test('cancelling a delete keeps the menu', { skip }, async () => {
   const menu = await posted()
   await answerDelete(menu, 'rolemenu-delete-cancel')

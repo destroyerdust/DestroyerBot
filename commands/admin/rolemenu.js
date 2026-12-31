@@ -175,15 +175,18 @@ async function create({ guild, user, options }) {
   return `Created ${menu.title}. Add roles with \`/rolemenu add-role\`.`
 }
 
+const countRoles = ({ roles }) => (roles.length === 1 ? '1 role' : `${roles.length} roles`)
+
 async function list({ guild }) {
   const menus = await RoleMenu.find({ guildId: guild.id }).sort({ title: 1 })
   if (menus.length === 0) return 'This server has no role menus.'
 
-  const lines = menus.map(({ title, roles, channelId, messageId }) => {
+  const lines = menus.map((menu) => {
+    const { title, channelId, messageId } = menu
     const post = messageId
       ? `[open post](https://discord.com/channels/${guild.id}/${channelId}/${messageId})`
       : 'not posted'
-    return `**${title}** (${roles.length} ${roles.length === 1 ? 'role' : 'roles'}): ${post}`
+    return `**${title}** (${countRoles(menu)}): ${post}`
   })
   // 25 menus with long titles don't fit in one description, which has room for 4096 characters
   const embeds = [lines.splice(0, MENUS_PER_EMBED), lines].filter(({ length }) => length > 0)
@@ -199,8 +202,10 @@ async function list({ guild }) {
 
 async function confirmDelete(interaction, menu) {
   const { guild } = interaction
+  // Two menus can have the same title
+  const details = `${countRoles(menu)}, ${menu.messageId ? `posted in <#${menu.channelId}>` : 'not posted'}`
   const question = await interaction.editReply({
-    content: `This deletes ${menu.title} and its post. Members keep their roles. It can't be undone.`,
+    content: `This deletes ${menu.title} (${details}) and its post. Members keep their roles. It can't be undone.`,
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
