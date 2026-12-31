@@ -1447,6 +1447,8 @@ test('lowering XP while reward roles are being given leaves none behind', { skip
   await grantStarted
   startCommand('/xp set', { user: USER, amount: 0 })
   while (replies.length === 0) await new Promise(setImmediate)
+  const longEnoughForAnOverlap = 100
+  await new Promise((resolve) => setTimeout(resolve, longEnoughForAnOverlap))
   finishGrant()
   await settled()
   assert.deepEqual(rolesOf(), [])
