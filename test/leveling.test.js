@@ -41,7 +41,7 @@ const {
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const { runDueJobs, scheduleJob } = require('../utils/scheduler')
-const { catchUp, getLevelProgress } = require('../utils/leveling')
+const { catchUp, getLevelProgress, startCatchingUp } = require('../utils/leveling')
 const GuildSettings = require('../models/GuildSettings')
 const MemberLevel = require('../models/MemberLevel')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
@@ -51,6 +51,7 @@ const {
   Client,
   Collection,
   embedLength,
+  InteractionResponseType,
   Message,
   MessageType,
   Partials,
@@ -65,6 +66,7 @@ const eventFiles = [
   'guildMemberAddAutorole',
   'guildMemberUpdate',
   'guildMemberRemove',
+  'guildAvailable',
   'guildCreate',
   'guildDelete',
   'interactionCreate',
@@ -112,6 +114,8 @@ let memberUpdatesArrive
 let inDiscord
 let replies
 let chunkRequests
+let acknowledgements
+let deferredFlags
 
 const role = (id, position, extra = {}) => ({
   id,
@@ -124,7 +128,7 @@ const role = (id, position, extra = {}) => ({
 const memberData = (id, roles = [], extra = {}) => ({
   user: { id, username: extra.username ?? `user${id}`, bot: extra.bot ?? false },
   roles,
-  joined_at: new Date().toISOString(),
+  joined_at: extra.joinedAt ?? '2026-01-01T00:00:00.000Z',
   pending: extra.pending ?? false,
 })
 const guildData = (id) => ({
@@ -174,13 +178,15 @@ function answerRequests() {
       throw Object.assign(new Error('Unknown Member'), { code: RESTJSONErrorCodes.UnknownMember })
     }
     const { username, bot } = known?.user ?? {}
-    return memberData(userId, has(userId), { username, bot, pending: known?.pending })
+    const { pending, joinedAt } = known ?? {}
+    return memberData(userId, has(userId), { username, bot, pending, joinedAt })
   }
   client.rest.put = async (route) => {
     const [userId, , roleId] = parts(route)
     change(userId, [...new Set([...has(userId), roleId])])
   }
   client.rest.delete = async (route) => {
+    if (route.startsWith('/webhooks')) return
     const [userId, , roleId] = parts(route)
     change(
       userId,
@@ -188,7 +194,7 @@ function answerRequests() {
     )
   }
   client.rest.patch = async (route, { body }) => {
-    if (route.startsWith('/webhooks')) return saveReply(body)
+    if (route.startsWith('/webhooks')) return saveReply({ ...body, flags: deferredFlags })
     return change(
       parts(route)[0],
       body.roles.filter((id) => id !== GUILD)
@@ -204,9 +210,10 @@ function answerRequests() {
           nonce: d.nonce,
           members: d.user_ids
             .filter((id) => inDiscord.has(id))
-            .map((id) =>
-              memberData(id, has(id), { pending: guild.members.cache.get(id)?.pending })
-            ),
+            .map((id) => {
+              const { pending, joinedAt } = guild.members.cache.get(id) ?? {}
+              return memberData(id, has(id), { pending, joinedAt })
+            }),
           not_found: d.user_ids.filter((id) => !inDiscord.has(id)),
           chunk_index: 0,
           chunk_count: 1,
@@ -220,7 +227,14 @@ function answerRequests() {
     return { id: REPLY, channel_id: CHAT, author: { id: BOT } }
   }
   client.rest.post = async (route, { body }) => {
+    if (route.startsWith('/webhooks')) return saveReply(body)
     if (route.startsWith('/interactions')) {
+      acknowledgements.push(body.type)
+      if (body.type === InteractionResponseType.DeferredMessageUpdate) return
+      if (body.type === InteractionResponseType.DeferredChannelMessageWithSource) {
+        deferredFlags = body.data?.flags
+        return
+      }
       return { interaction: {}, resource: { type: body.type, message: saveReply(body.data) } }
     }
     const channelId = route.split('/')[2]
@@ -244,6 +258,7 @@ beforeEach(async () => {
   replies = []
   inDiscord = new Set([BOT, OWNER, ADMIN, USER])
   chunkRequests = []
+  acknowledgements = []
   client = new Client({ intents: [], partials: [Partials.GuildMember] })
   client.user = { id: BOT }
   client.commands = new Collection(commands.map((command) => [command.data.name, command]))
@@ -269,7 +284,7 @@ function receive({ userId = USER, channelId = CHAT, ...extra } = {}) {
     guild_id: GUILD,
     content: 'hello',
     author: { id: userId, username: member?.user.username ?? 'someone', bot: member?.user.bot },
-    member: { roles: [...(member?._roles ?? [])], joined_at: new Date().toISOString() },
+    member: { roles: [...(member?._roles ?? [])], joined_at: member?.joinedAt.toISOString() },
     ...extra,
   })
 }
@@ -303,7 +318,8 @@ const leave = (userId = USER) =>
   )
 async function join(extra) {
   discordRoles.delete(USER)
-  const member = guild.members._add(memberData(USER, [], extra))
+  const joinedAt = new Date().toISOString()
+  const member = guild.members._add(memberData(USER, [], { joinedAt, ...extra }))
   await finishOnly(() => client.emit('guildMemberAdd', member))
 }
 function holdCalls(t, object, method) {
@@ -321,9 +337,14 @@ function holdCalls(t, object, method) {
   return { started, release, letNewCallsPass: () => mocked.mock.restore() }
 }
 async function acceptRules() {
-  client.actions.GuildMemberUpdate.handle({ guild_id: GUILD, ...memberData(USER) }, { status: 0 })
+  const joinedAt = guild.members.cache.get(USER)?.joinedAt
+  client.actions.GuildMemberUpdate.handle(
+    { guild_id: GUILD, ...memberData(USER, rolesOf(), { joinedAt }) },
+    { status: 0 }
+  )
   await settled()
 }
+const waitForOverlap = () => new Promise((resolve) => setTimeout(resolve, 100))
 const interactionData = (userId) => ({
   id: nextId(),
   application_id: BOT,
@@ -347,7 +368,8 @@ function startCommand(path, values = {}, userId = ADMIN) {
       const member = guild.members.cache.get(value)
       const { user } = memberData(value, [], { bot: member?.user.bot })
       resolved.users[value] = user
-      const { user: _, ...rest } = memberData(value, member?._roles)
+      const { pending, joinedAt } = member ?? {}
+      const { user: _, ...rest } = memberData(value, member?._roles, { pending, joinedAt })
       if (member) resolved.members[value] = rest
     }
     if (type === OptionType.Role) {
@@ -589,14 +611,42 @@ test('a slow settings read does not undo a newer change', { skip }, async (t) =>
     return read
   })
   receive()
+  await new Promise(setImmediate)
   await Promise.all(reads)
-  await earn(10)
+  const changed = earn(10)
+  await waitForOverlap()
   finishReads()
-  await settled()
+  await Promise.all([settled(), changed])
   assert.equal(await xpOf(), null)
+  assert.equal(storedBackup().enabled, true)
   t.mock.restoreAll()
   await say()
   assert.equal(await xpOf(), 10)
+})
+
+test('the last of two overlapping settings changes wins everywhere', { skip }, async (t) => {
+  const { findOneAndUpdate } = GuildSettings
+  let answer
+  const mayAnswer = new Promise((resolve) => (answer = resolve))
+  t.mock.method(
+    GuildSettings,
+    'findOneAndUpdate',
+    async (...args) => {
+      const stored = await findOneAndUpdate.apply(GuildSettings, args)
+      await mayAnswer
+      return stored
+    },
+    { times: 1 }
+  )
+  const first = earn(10)
+  await waitForOverlap()
+  const second = updateLevelingAsync(GUILD, { enabled: false })
+  await waitForOverlap()
+  answer()
+  await Promise.all([first, second])
+  assert.equal(storedBackup().enabled, false)
+  await say()
+  assert.equal(await xpOf(), null)
 })
 
 test('the level-up message pings only the member and is filled in once', { skip }, async () => {
@@ -786,6 +836,7 @@ for (const [name, start] of [
         const settingsRead = holdCalls(t, GuildSettings, 'findOne')
         start()
         await settingsRead.started
+        await new Promise(setImmediate)
         settingsRead.letNewCallsPass()
         await leave()
         settingsRead.release()
@@ -821,6 +872,62 @@ test('a member who returns while their roles are being saved is shown', { skip }
   roleSave.release()
   await left
   assert.equal(await inGuild(), true)
+})
+
+test('an XP change that was already being saved does not undo a leave', { skip }, async (t) => {
+  await earn(10)
+  await giveXp(300)
+  const award = holdCalls(t, MemberLevel, 'findOneAndUpdate')
+  receive()
+  await award.started
+  const left = leave()
+  await waitForOverlap()
+  award.release()
+  await left
+  await settled()
+  assert.deepEqual([await inGuild(), await xpOf()], [false, 310])
+})
+
+test(
+  'a return in rules screening while the leave is being saved stays hidden',
+  { skip },
+  async (t) => {
+    await turnOn()
+    await updateAutoroleAsync(GUILD, { restoreEnabled: true })
+    await giveXp(300)
+    const roleSave = holdCalls(t, SavedMemberRoles, 'updateOne')
+    const left = leave()
+    await roleSave.started
+    await join({ pending: true })
+    roleSave.release()
+    await left
+    assert.equal(await inGuild(), false)
+  }
+)
+
+test('/xp add in rules screening shows no one and gives no roles yet', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await join({ pending: true })
+  await command('/xp add', { user: USER, amount: 300 })
+  assert.deepEqual([await xpOf(), await inGuild(), rolesOf()], [300, false, []])
+  await acceptRules()
+  assert.deepEqual([await inGuild(), rolesOf()], [true, ['1', '2']])
+})
+
+test('accepting the rules counts for a member the bot has not seen yet', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300, USER, { inGuild: false })
+  guild.members.cache.delete(USER)
+  await acceptRules()
+  assert.deepEqual([await inGuild(), rolesOf()], [true, ['1', '2']])
+})
+
+test('another update of a member the bot has not seen gives no roles', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  guild.members.cache.delete(USER)
+  await acceptRules()
+  assert.deepEqual(rolesOf(), [], 'a moderator may have removed them')
 })
 
 test('highest only restores just the highest reward', { skip }, async () => {
@@ -863,7 +970,7 @@ test('accepting the rules while the bot is offline still gives the roles', { ski
   await join({ pending: true })
   await catchUp(client)
   assert.deepEqual(rolesOf(), [], 'still in rules screening')
-  guild.members._add(memberData(USER))
+  guild.members.cache.get(USER)._patch({ pending: false })
   await catchUp(client)
   assert.deepEqual([await inGuild(), rolesOf()], [true, ['1', '2']])
 })
@@ -954,6 +1061,74 @@ test('a member who returns during the startup check is shown', { skip }, async (
   await catchUp(client)
   assert.deepEqual(chunkRequests, [100, 1])
   assert.equal(await inGuild(), true)
+})
+
+for (const pending of [false, true]) {
+  test(
+    `leaving and returning while the bot was offline is noticed, ${pending ? 'before' : 'after'} the rules`,
+    { skip },
+    async () => {
+      await earn(300, { rewards: REWARDS })
+      await say()
+      const returned = { joinedAt: '2026-02-02T00:00:00.000Z', pending }
+      discordRoles.set(USER, [])
+      guild.members.cache.delete(USER)
+      guild.members._add(memberData(USER, [], returned))
+      await catchUp(client)
+      assert.deepEqual([await inGuild(), rolesOf()], pending ? [false, []] : [true, ['1', '2']])
+    }
+  )
+}
+
+test(
+  'a message before the startup check does not hide that a member returned',
+  { skip },
+  async () => {
+    await earn(300, { rewards: REWARDS, cooldownSeconds: 60 })
+    await say()
+    discordRoles.set(USER, [])
+    guild.members.cache.delete(USER)
+    guild.members._add(memberData(USER, [], { joinedAt: '2026-02-02T00:00:00.000Z' }))
+    await say()
+    await catchUp(client)
+    assert.deepEqual(rolesOf(), ['1', '2'])
+  }
+)
+
+test('the startup check gives no roles to members who stayed', { skip }, async () => {
+  await earn(300, { rewards: REWARDS })
+  await say()
+  giveRoles([])
+  await catchUp(client)
+  assert.deepEqual(rolesOf(), [], 'a moderator removed them')
+})
+
+test('the startup check runs once MongoDB is back', { skip }, async (t) => {
+  await turnOn()
+  await giveXp(100)
+  guild.members.cache.delete(USER)
+  inDiscord.delete(USER)
+  const before = mongoose.connection.listeners('connected')
+  t.after(() => {
+    for (const listener of mongoose.connection.listeners('connected')) {
+      if (!before.includes(listener)) mongoose.connection.off('connected', listener)
+    }
+  })
+  await whileMongoIsDown(() => startCatchingUp(client))
+  assert.equal(await inGuild(), true)
+  mongoose.connection.emit('connected')
+  await waitForOverlap()
+  assert.equal(await inGuild(), false)
+})
+
+test('a server that was unavailable is checked once it is back', { skip }, async () => {
+  await turnOn()
+  await giveXp(100)
+  guild.members.cache.delete(USER)
+  inDiscord.delete(USER)
+  client.emit('guildAvailable', guild)
+  await settled()
+  assert.equal(await inGuild(), false)
 })
 
 test('a failed startup check leaves the server unchanged', { skip }, async () => {
@@ -1552,8 +1727,7 @@ test('lowering XP while reward roles are being given leaves none behind', { skip
   await grantStarted
   startCommand('/xp set', { user: USER, amount: 0 })
   while (replies.length === 0) await new Promise(setImmediate)
-  const longEnoughForAnOverlap = 100
-  await new Promise((resolve) => setTimeout(resolve, longEnoughForAnOverlap))
+  await waitForOverlap()
   finishGrant()
   await settled()
   assert.deepEqual(rolesOf(), [])
@@ -1589,7 +1763,7 @@ test('a level-up gives no roles if the XP was lowered in the meantime', { skip }
   receive()
   await awardSaved
   startCommand('/xp set', { user: USER, amount: 0 })
-  while (replies.length === 0) await new Promise(setImmediate)
+  await waitForOverlap()
   finishAward()
   await settled()
   assert.equal(await xpOf(), 0)
@@ -1766,4 +1940,109 @@ test('a reset while MongoDB is down says so', { skip }, async () => {
   })
   assert.deepEqual([replies[1].content, replies[1].components], [UNAVAILABLE, []])
   assert.equal(await xpOf(), 300)
+})
+
+test('XP and reward roles match when a member levels up during the reset', { skip }, async (t) => {
+  await earn(20, { rewards: REWARDS })
+  await giveXp(85)
+  const { confirm } = await startReset()
+  const deletion = holdCalls(t, MemberLevel, 'deleteMany')
+  click(confirm)
+  await deletion.started
+  await finishOnly(() => receive())
+  deletion.release()
+  await settled()
+  const { level } = getLevelProgress((await xpOf()) ?? 0)
+  assert.equal(rolesOf().includes('1'), level >= 1)
+})
+
+test('the confirmation is acknowledged before any XP is deleted', { skip }, async (t) => {
+  await turnOn()
+  await giveXp(300)
+  const { confirm } = await startReset()
+  acknowledgements = []
+  const settingsRead = holdCalls(t, GuildSettings, 'findOne')
+  click(confirm)
+  await settingsRead.started
+  const beforeDatabase = [...acknowledgements]
+  settingsRead.release()
+  await settled()
+  assert.deepEqual(beforeDatabase, [InteractionResponseType.DeferredMessageUpdate])
+  assert.equal(await xpOf(), null)
+})
+
+test('reward roles are removed even if the reset result cannot be shown', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  giveRoles(['1', '2'])
+  const { confirm } = await startReset()
+  const { patch, post } = client.rest
+  const failForReplies = (send) => async (route, options) => {
+    if (options.body?.content === 'All XP was deleted.' || options.body?.data?.content) {
+      throw new Error('Discord said no')
+    }
+    return send(route, options)
+  }
+  client.rest.patch = failForReplies(patch)
+  client.rest.post = failForReplies(post)
+  click(confirm)
+  await settled()
+  assert.deepEqual([await xpOf(), rolesOf()], [null, []])
+})
+
+test('/xp reset tries again to remove roles that Discord kept', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  giveRoles(['1', '2'])
+  const { delete: remove } = client.rest
+  client.rest.delete = async (route) => {
+    if (route.startsWith('/guilds')) throw new Error('Discord said no')
+    return remove(route)
+  }
+  await command('/xp reset', { user: USER })
+  assert.deepEqual(rolesOf(), ['1', '2'])
+  client.rest.delete = remove
+  await command('/xp reset', { user: USER })
+  assert.deepEqual(rolesOf(), [])
+})
+
+test('two reward changes at the same time are both kept', { skip }, async () => {
+  await turnOn()
+  startCommand('/leveling reward-set', { level: 1, role: '1' }, OWNER)
+  startCommand('/leveling reward-set', { level: 2, role: '2' }, OWNER)
+  await settled()
+  assert.deepEqual((await getLevelingAsync(GUILD)).rewards, REWARDS.slice(0, 2))
+})
+
+test('a member is never ahead of themselves in the ranking', { skip }, async (t) => {
+  await earn(10)
+  await giveXp(100)
+  const count = holdCalls(t, MemberLevel, 'countDocuments')
+  startCommand('/rank', { user: USER })
+  await count.started
+  await finishOnly(() => receive())
+  count.release()
+  await settled()
+  const position = replies.at(-1).embed.fields.find(({ name }) => name === 'Position')
+  assert.equal(position.value, '#1')
+})
+
+test('every command answers Discord before it uses leveling data', { skip }, async (t) => {
+  await turnOn()
+  await giveXp(300)
+  for (const [path, values, isPrivate] of [
+    ['/rank', { user: USER }, false],
+    ['/leaderboard', {}, false],
+    ['/xp add', { user: USER, amount: 5 }, true],
+    ['/leveling status', {}, true],
+  ]) {
+    acknowledgements = []
+    const reply = await command(path, values)
+    assert.deepEqual(
+      acknowledgements,
+      [InteractionResponseType.DeferredChannelMessageWithSource],
+      path
+    )
+    assert.equal(reply.isPrivate, isPrivate, path)
+  }
 })

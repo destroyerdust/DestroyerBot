@@ -330,6 +330,10 @@ Optional (feature-specific):
 - Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time
 - Give and remove reward roles one ID at a time, after autorole in the same listener. discord.js sends the full role list for arrays, which can undo a role that was just given
 - `updateRewardRoles` runs one update at a time per member, with the roles read from Discord and the XP from MongoDB. The discord.js cache misses role changes that Discord has not reported back yet
+- `runInOrder` (`utils/runInOrder.js`) queues work that must not overlap: saves of one member, their reward roles, and the settings and `/leveling` commands of one server
+- `inGuild` is false for members who left or have not accepted the server rules. Set it only from `isInGuild`, at the moment of saving
+- `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
+- The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
 - The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System

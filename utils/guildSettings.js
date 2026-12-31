@@ -4,6 +4,7 @@ const { isDeepStrictEqual } = require('node:util')
 const logger = require('../logger')
 const GuildSettings = require('../models/GuildSettings')
 const { getConnectionStatus } = require('./database')
+const { runInOrder } = require('./runInOrder')
 
 const DATA_DIR = path.join(__dirname, '../data')
 const SETTINGS_FILE = path.join(DATA_DIR, 'guildSettings.json')
@@ -2152,7 +2153,9 @@ function readLevelingAndSyncBackup(guildId, stored) {
  */
 async function getLevelingAsync(guildId) {
   if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
-  return readLevelingAndSyncBackup(guildId, await GuildSettings.findOne({ guildId }))
+  return runInOrder(`leveling settings ${guildId}`, async () =>
+    readLevelingAndSyncBackup(guildId, await GuildSettings.findOne({ guildId }))
+  )
 }
 
 function cacheLeveling(guildId, leveling) {
@@ -2186,12 +2189,14 @@ function getCachedLevelingAsync(guildId) {
 async function updateLevelingAsync(guildId, changes) {
   if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
   const update = Object.entries(changes).map(([key, value]) => [`leveling.${key}`, value])
-  const stored = await GuildSettings.findOneAndUpdate(
-    { guildId },
-    { $set: Object.fromEntries(update) },
-    { upsert: true, runValidators: true, returnDocument: 'after' }
-  )
-  cacheLeveling(guildId, Promise.resolve(readLevelingAndSyncBackup(guildId, stored)))
+  await runInOrder(`leveling settings ${guildId}`, async () => {
+    const stored = await GuildSettings.findOneAndUpdate(
+      { guildId },
+      { $set: Object.fromEntries(update) },
+      { upsert: true, runValidators: true, returnDocument: 'after' }
+    )
+    cacheLeveling(guildId, Promise.resolve(readLevelingAndSyncBackup(guildId, stored)))
+  })
   logger.info({ guildId, changes }, 'Leveling settings updated (MongoDB + JSON)')
 }
 

@@ -1,9 +1,11 @@
 const { MessageFlags, PermissionFlagsBits } = require('discord.js')
+const mongoose = require('mongoose')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
+const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
 const JOB_TYPE = 'leveling-cleanup'
@@ -35,17 +37,26 @@ function getLevelProgress(xp) {
 const idsOf = ({ guild, id }) => ({ guildId: guild.id, userId: id })
 
 /**
- * Whether a member is in the server now. They can leave or return while a handler waits, so
- * read this when saving, and don't take it from the event
+ * Whether a member is in the server now and has accepted its rules. They can leave or return
+ * while a handler waits, so read this when saving, and don't take it from the event
  */
-const isInGuild = ({ guild, id }) => guild.members.cache.has(id)
+const isInGuild = ({ guild, id }) => {
+  const member = guild.members.cache.get(id)
+  return Boolean(member) && !member.pending
+}
+
+const saveInOrder = ({ guild, id }, save) => runInOrder(`member ${guild.id} ${id}`, save)
 
 function changeMember(member, fields) {
-  const update = [{ $set: { ...fields, inGuild: isInGuild(member) } }]
-  return MemberLevel.findOneAndUpdate(idsOf(member), update, {
-    upsert: true,
-    returnDocument: 'before',
-    updatePipeline: true,
+  return saveInOrder(member, () => {
+    // Only handleJoin replaces the join date, so the startup check still notices a return
+    const joinedAt = { $ifNull: ['$joinedAt', member.joinedAt] }
+    const update = [{ $set: { ...fields, joinedAt, inGuild: isInGuild(member) } }]
+    return MemberLevel.findOneAndUpdate(idsOf(member), update, {
+      upsert: true,
+      returnDocument: 'before',
+      updatePipeline: true,
+    })
   })
 }
 
@@ -96,8 +107,6 @@ async function resetXp(ids) {
   return (await MemberLevel.findOneAndDelete(ids))?.xp ?? 0
 }
 
-const lastRewardUpdates = new Map()
-
 /**
  * Give a member the reward roles of their current XP, and remove the ones that no longer fit.
  * Updates of one member run one after another.
@@ -108,18 +117,14 @@ const lastRewardUpdates = new Map()
  */
 async function updateRewardRoles(member, settings, wasLowered = false) {
   if (settings.rewards.length === 0) return
-  const key = `${member.guild.id}:${member.id}`
-  const update = Promise.resolve(lastRewardUpdates.get(key))
-    .then(() => applyRewardRoles(member.guild, member.id, settings, wasLowered))
-    .catch((error) =>
-      logger.warn(
-        { guildId: member.guild.id, userId: member.id, error: error.message },
-        'Reward roles failed'
-      )
+  const { guild, id } = member
+  try {
+    await runInOrder(`rewards ${guild.id} ${id}`, () =>
+      applyRewardRoles(guild, id, settings, wasLowered)
     )
-  lastRewardUpdates.set(key, update)
-  await update
-  if (lastRewardUpdates.get(key) === update) lastRewardUpdates.delete(key)
+  } catch (error) {
+    logger.warn({ ...idsOf(member), error: error.message }, 'Reward roles failed')
+  }
 }
 
 /**
@@ -135,7 +140,7 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
 
   // The cache misses role changes that Discord has not reported back yet
   const member = await fetchMember(guild, userId)
-  if (!member) return
+  if (!member || member.pending) return
   const { level } = getLevelProgress(
     (await MemberLevel.findOne({ guildId: guild.id, userId }))?.xp ?? 0
   )
@@ -252,9 +257,11 @@ async function handleMessage(message) {
  */
 async function handleJoin(member) {
   if (!getConnectionStatus()) return
-  const stored = await MemberLevel.findOneAndUpdate(idsOf(member), {
-    $set: { inGuild: isInGuild(member) && !member.pending },
-  })
+  const stored = await saveInOrder(member, () =>
+    MemberLevel.findOneAndUpdate(idsOf(member), {
+      $set: { inGuild: isInGuild(member), joinedAt: member.joinedAt },
+    })
+  )
   if (!stored || member.pending) return
 
   const settings = await getCachedLevelingAsync(member.guild.id)
@@ -267,7 +274,11 @@ async function handleJoin(member) {
  * @param {import('discord.js').GuildMember} newMember
  */
 async function handleUpdate(oldMember, newMember) {
-  if (oldMember.pending && !newMember.pending) await handleJoin(newMember)
+  if (newMember.pending || oldMember.pending === false || !getConnectionStatus()) return
+  // The old state is unknown for a member the bot had not seen. Only a hidden one was waiting
+  const wasWaiting =
+    oldMember.pending || (await MemberLevel.exists({ ...idsOf(newMember), inGuild: false }))
+  if (wasWaiting) await handleJoin(newMember)
 }
 
 /**
@@ -276,7 +287,9 @@ async function handleUpdate(oldMember, newMember) {
  */
 async function handleLeave(member) {
   if (!getConnectionStatus()) return
-  await MemberLevel.updateOne(idsOf(member), { $set: { inGuild: isInGuild(member) } })
+  await saveInOrder(member, () =>
+    MemberLevel.updateOne(idsOf(member), { $set: { inGuild: isInGuild(member) } })
+  )
 }
 
 async function fetchMembers(guild, userIds) {
@@ -289,19 +302,19 @@ async function fetchMembers(guild, userIds) {
 }
 
 async function checkMembers(guild) {
-  const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild').lean()
+  const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild joinedAt').lean()
   await fetchMembers(
     guild,
     stored.map(({ userId }) => userId)
   )
-  const left = stored.filter(({ userId, inGuild }) => inGuild && !isInGuild({ guild, id: userId }))
-  await MemberLevel.updateMany(
-    { guildId: guild.id, userId: { $in: left.map(({ userId }) => userId) } },
-    { $set: { inGuild: false } }
-  )
-  for (const { userId, inGuild } of stored) {
+  for (const { userId, inGuild, joinedAt } of stored) {
+    const ids = { guild, id: userId }
     const member = guild.members.cache.get(userId)
-    if (!inGuild && member) await handleJoin(member)
+    if (!isInGuild(ids)) {
+      if (inGuild) await handleLeave(ids)
+    } else if (!inGuild || (joinedAt && joinedAt.getTime() !== member.joinedTimestamp)) {
+      await handleJoin(member)
+    }
   }
 }
 
@@ -320,7 +333,7 @@ async function handleGuildRemoved(guildId) {
 }
 
 /**
- * Keep the XP of a server the bot was added to again, and catch up on its members
+ * Keep the XP of a server that was added or became available again, and catch up on its members
  * @param {import('discord.js').Guild} guild
  */
 async function handleGuildJoined(guild) {
@@ -352,13 +365,33 @@ async function catchUp(client) {
 }
 
 /**
+ * Catch up now, and again each time MongoDB comes back
+ * @param {import('discord.js').Client} client
+ */
+async function startCatchingUp(client) {
+  const run = async () => {
+    try {
+      await runInOrder('leveling catch-up', () => catchUp(client))
+    } catch (error) {
+      logger.warn({ error: error.message }, 'Could not catch up on leveling')
+    }
+  }
+  mongoose.connection.on('connected', run)
+  await run()
+}
+
+/**
  * Delete all XP of a server
  * @param {string} guildId
  * @returns {Promise<{userId: string, xp: number}[]>} What the members in the server had
  */
 async function resetServer(guildId) {
-  const stored = await MemberLevel.find({ guildId, inGuild: true }, 'userId xp').lean()
-  await MemberLevel.deleteMany({ guildId })
+  // Moved away first, so XP that members earn from now on is neither deleted nor missed. If the
+  // bot stops here, the startup check plans to delete these like the XP of a server it left
+  const trash = `${guildId} reset ${Date.now()}`
+  await MemberLevel.updateMany({ guildId }, { $set: { guildId: trash } })
+  const stored = await MemberLevel.find({ guildId: trash, inGuild: true }, 'userId xp').lean()
+  await MemberLevel.deleteMany({ guildId: trash })
   return stored
 }
 
@@ -396,6 +429,7 @@ async function getRank(guildId, userId) {
   const ahead = await MemberLevel.countDocuments({
     ...ranked(guildId),
     ...aheadInRankOrder(stored),
+    userId: { $ne: userId },
   })
   return { xp: stored.xp, position: ahead + 1 }
 }
@@ -426,9 +460,16 @@ async function getLeaderboard(guildId, wantedPage) {
  * Run a command that needs leveling to be on, and tell the user when it is off or unavailable
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
  * @param {(settings: Object, reply: (content: string) => Promise) => Promise} run - `reply` is private
+ * @param {{isPublic?: boolean}} [options] - Whether `interaction.editReply` is public
  */
-async function runLevelingCommand(interaction, run) {
-  const reply = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral })
+async function runLevelingCommand(interaction, run, { isPublic = false } = {}) {
+  await interaction.deferReply(isPublic ? {} : { flags: MessageFlags.Ephemeral })
+  const reply = async (content) => {
+    if (!isPublic) return interaction.editReply({ content })
+    // Discord can't make a public answer private later
+    await interaction.deleteReply()
+    return interaction.followUp({ content, flags: MessageFlags.Ephemeral })
+  }
   try {
     const settings = await getLevelingAsync(interaction.guild.id)
     if (!settings.enabled) await reply('Leveling is turned off in this server.')
@@ -466,4 +507,5 @@ module.exports = {
   handleGuildRemoved,
   handleGuildJoined,
   catchUp,
+  startCatchingUp,
 }

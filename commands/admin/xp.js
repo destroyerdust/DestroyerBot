@@ -5,7 +5,6 @@ const {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
-  MessageFlags,
 } = require('discord.js')
 const { getLevelingAsync } = require('../../utils/guildSettings')
 const {
@@ -38,7 +37,7 @@ const addMemberOptions = (subcommand, minAmount) =>
 
 async function confirmServerReset(interaction) {
   const { guild } = interaction
-  const response = await interaction.reply({
+  const question = await interaction.editReply({
     content: "This deletes the XP of every member in this server. It can't be undone.",
     components: [
       new ActionRowBuilder().addComponents(
@@ -52,10 +51,8 @@ async function confirmServerReset(interaction) {
           .setStyle(ButtonStyle.Secondary)
       ),
     ],
-    flags: MessageFlags.Ephemeral,
-    withResponse: true,
   })
-  const click = await response.resource.message
+  const click = await question
     .awaitMessageComponent({
       filter: ({ user }) => user.id === interaction.user.id,
       time: CONFIRM_MS,
@@ -68,7 +65,8 @@ async function confirmServerReset(interaction) {
     })
     return
   }
-  const answer = (content) => click.update({ content, components: [] })
+  await click.deferUpdate()
+  const answer = (content) => click.editReply({ content, components: [] })
   if (click.customId !== 'xp-reset-confirm') {
     await answer('Cancelled. No XP was deleted.')
     return
@@ -83,8 +81,11 @@ async function confirmServerReset(interaction) {
     await answer(UNAVAILABLE)
     throw error
   }
-  await answer('All XP was deleted.')
-  await removeOldRewardRoles(guild, stored, settings)
+  try {
+    await answer('All XP was deleted.')
+  } finally {
+    await removeOldRewardRoles(guild, stored, settings)
+  }
 }
 
 module.exports = {
@@ -122,8 +123,14 @@ module.exports = {
       const ids = { guildId: guild.id, userId: user.id }
       const member = options.getMember('user')
       if (action === 'reset') {
-        if ((await resetXp(ids)) === 0) return reply(`${user.username} hasn't earned any XP yet.`)
-        await reply(`The XP of ${user.username} was reset.`)
+        const hadXp = (await resetXp(ids)) > 0
+        if (!hadXp && !member) return reply(`${user.username} hasn't earned any XP yet.`)
+        await reply(
+          hadXp
+            ? `The XP of ${user.username} was reset.`
+            : `${user.username} has no XP. Any reward roles they still have will be removed.`
+        )
+        // Also without XP, because Discord may have refused to remove the roles last time
         if (member) await updateRewardRoles(member, settings, true)
         return
       }

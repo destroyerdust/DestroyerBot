@@ -105,10 +105,6 @@ module.exports = {
     } catch (error) {
       logger.warn({ error: error.message }, 'Could not catch up on autorole members')
     }
-    try {
-      await leveling.catchUp(client)
-    } catch (error) {
-      logger.warn({ error: error.message }, 'Could not catch up on leveling')
-    }
+    await leveling.startCatchingUp(client)
   },
 }

@@ -5,6 +5,7 @@ const memberLevelSchema = new mongoose.Schema({
   userId: { type: String, required: true },
   xp: { type: Number, default: 0 },
   lastXpAt: { type: Date, default: null },
+  joinedAt: { type: Date, default: null },
   inGuild: { type: Boolean, default: true },
 })
 

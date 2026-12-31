@@ -8,6 +8,7 @@ const {
 } = require('discord.js')
 const { getLevelingAsync, updateLevelingAsync } = require('../../utils/guildSettings')
 const { getRoleProblem } = require('../../utils/autorole')
+const { runInOrder } = require('../../utils/runInOrder')
 const { UNAVAILABLE, getChannelProblem } = require('../../utils/leveling')
 const logger = require('../../logger')
 
@@ -337,19 +338,23 @@ module.exports = {
     const { guild } = interaction
     const subcommand = interaction.options.getSubcommand()
     const context = { guildId: guild.id, subcommand, userId: interaction.user.id }
-    const reply = (payload) => interaction.reply({ ...payload, flags: MessageFlags.Ephemeral })
     logger.info(context, 'Leveling command used')
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral })
 
     try {
-      const settings = await getLevelingAsync(guild.id)
-      if (subcommand === 'status') await reply({ embeds: [buildStatus(guild, settings)] })
-      else await reply({ content: await subcommands[subcommand](interaction, settings) })
+      // In order, because lists are read, changed and saved whole
+      const answer = await runInOrder(`leveling command ${guild.id}`, async () => {
+        const settings = await getLevelingAsync(guild.id)
+        if (subcommand === 'status') return { embeds: [buildStatus(guild, settings)] }
+        return { content: await subcommands[subcommand](interaction, settings) }
+      })
+      await interaction.editReply(answer)
     } catch (error) {
       logger.error(
         { ...context, error: error.message, stack: error.stack },
         'Error reading or updating leveling settings'
       )
-      if (!interaction.replied) await reply({ content: UNAVAILABLE })
+      if (!interaction.replied) await interaction.editReply({ content: UNAVAILABLE })
     }
   },
 }
