@@ -246,13 +246,14 @@ async function handleMessage(message) {
 
 /**
  * Show a returning member again, and give back the reward roles they had earned.
- * A member in rules screening gets the roles later, from handleUpdate
+ * A member in rules screening stays hidden until handleUpdate or the startup check sees that
+ * they accepted the rules
  * @param {import('discord.js').GuildMember} member
  */
 async function handleJoin(member) {
   if (!getConnectionStatus()) return
   const stored = await MemberLevel.findOneAndUpdate(idsOf(member), {
-    $set: { inGuild: isInGuild(member) },
+    $set: { inGuild: isInGuild(member) && !member.pending },
   })
   if (!stored || member.pending) return
 

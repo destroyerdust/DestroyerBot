@@ -204,7 +204,9 @@ function answerRequests() {
           nonce: d.nonce,
           members: d.user_ids
             .filter((id) => inDiscord.has(id))
-            .map((id) => memberData(id, has(id))),
+            .map((id) =>
+              memberData(id, has(id), { pending: guild.members.cache.get(id)?.pending })
+            ),
           not_found: d.user_ids.filter((id) => !inDiscord.has(id)),
           chunk_index: 0,
           chunk_count: 1,
@@ -849,9 +851,21 @@ test('a member in rules screening gets the roles after accepting', { skip }, asy
   await giveXp(300, USER, { inGuild: false })
   await leave()
   await join({ pending: true })
-  assert.deepEqual([await inGuild(), rolesOf()], [true, []])
+  assert.deepEqual([await inGuild(), rolesOf()], [false, []])
   await acceptRules()
-  assert.deepEqual(rolesOf(), ['1', '2'])
+  assert.deepEqual([await inGuild(), rolesOf()], [true, ['1', '2']])
+})
+
+test('accepting the rules while the bot is offline still gives the roles', { skip }, async () => {
+  await turnOn({ rewards: REWARDS })
+  await giveXp(300)
+  await leave()
+  await join({ pending: true })
+  await catchUp(client)
+  assert.deepEqual(rolesOf(), [], 'still in rules screening')
+  guild.members._add(memberData(USER))
+  await catchUp(client)
+  assert.deepEqual([await inGuild(), rolesOf()], [true, ['1', '2']])
 })
 
 test('other member updates give no roles', { skip }, async () => {
