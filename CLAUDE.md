@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler and leveling tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -115,6 +115,19 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     botRoleIds: [roleIds],
     delayMinutes: Number,
     restoreEnabled: Boolean
+  },
+  leveling: {
+    enabled: Boolean,
+    xpMin: Number,
+    xpMax: Number,
+    cooldownSeconds: Number,
+    announceMode: 'current' | 'fixed' | 'off',
+    announceChannelId: String,
+    message: String,
+    excludedChannelIds: [channelIds],
+    excludedRoleIds: [roleIds],
+    rewards: [{ level: Number, roleId: String }],
+    rewardMode: 'keepAll' | 'highestOnly'
   },
   timestamps: { createdAt, updatedAt }
 }
@@ -187,7 +200,7 @@ module.exports = {
 }
 ```
 
-Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+Events in `events/` directory: `clientReady.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
 
 ### Database Query Patterns
 
@@ -308,6 +321,20 @@ Optional (feature-specific):
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
 - The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those
+
+### Leveling
+
+- Logic in `utils/leveling.js`, commands in `commands/admin/leveling.js`, `commands/admin/xp.js`, `commands/utility/rank.js` and `commands/utility/leaderboard.js`
+- Member XP is only in MongoDB (`models/MemberLevel.js`), without a JSON backup. The level is calculated from the XP, not stored
+- Unlike the other settings, reads and writes throw while MongoDB is down, so commands can say so. Commands use `getLevelingAsync`, and messages use `getCachedLevelingAsync`, which is up to 30 seconds old
+- Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time
+- Give and remove reward roles one ID at a time, after autorole in the same listener. discord.js sends the full role list for arrays, which can undo a role that was just given
+- `updateRewardRoles` runs one update at a time per member, with the roles read from Discord and the XP from MongoDB. The discord.js cache misses role changes that Discord has not reported back yet
+- `runInOrder` (`utils/runInOrder.js`) queues work that must not overlap: saves of one member, their reward roles, and the settings and `/leveling` commands of one server
+- `inGuild` is false for members who left or have not accepted the server rules. Set it only from `isInGuild`, at the moment of saving
+- `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
+- The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
+- The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System
 

@@ -53,6 +53,34 @@ const autoroleSettingsSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const levelingSettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    xpMin: { type: Number, default: 15, min: 1, max: 1000 },
+    xpMax: { type: Number, default: 25, min: 1, max: 1000 },
+    cooldownSeconds: { type: Number, default: 60, min: 0, max: 3600 },
+    announceMode: { type: String, enum: ['current', 'fixed', 'off'], default: 'current' },
+    announceChannelId: { type: String, default: null },
+    message: { type: String, default: '{user} reached level {level}!', maxlength: 2000 },
+    excludedChannelIds: { type: [String], default: [] },
+    excludedRoleIds: { type: [String], default: [] },
+    rewards: {
+      type: [
+        new mongoose.Schema(
+          {
+            level: { type: Number, required: true, min: 1, max: 500 },
+            roleId: { type: String, required: true },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    rewardMode: { type: String, enum: ['keepAll', 'highestOnly'], default: 'keepAll' },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -72,6 +100,7 @@ const guildSettingsSchema = new mongoose.Schema(
     logs: logSettingsSchema,
     welcome: welcomeSettingsSchema,
     autorole: autoroleSettingsSchema,
+    leveling: levelingSettingsSchema,
   },
   {
     timestamps: true, // Adds createdAt and updatedAt

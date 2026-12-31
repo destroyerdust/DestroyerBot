@@ -4,6 +4,7 @@ const { isDeepStrictEqual } = require('node:util')
 const logger = require('../logger')
 const GuildSettings = require('../models/GuildSettings')
 const { getConnectionStatus } = require('./database')
+const { runInOrder } = require('./runInOrder')
 
 const DATA_DIR = path.join(__dirname, '../data')
 const SETTINGS_FILE = path.join(DATA_DIR, 'guildSettings.json')
@@ -20,6 +21,22 @@ const AUTOROLE_DEFAULTS = {
   delayMinutes: 0,
   restoreEnabled: false,
 }
+
+const LEVELING_DEFAULTS = {
+  enabled: false,
+  xpMin: 15,
+  xpMax: 25,
+  cooldownSeconds: 60,
+  announceMode: 'current',
+  announceChannelId: null,
+  message: '{user} reached level {level}!',
+  excludedChannelIds: [],
+  excludedRoleIds: [],
+  rewards: [],
+  rewardMode: 'keepAll',
+}
+const LEVELING_CACHE_MS = 30 * 1000
+const levelingCache = new Map()
 
 // Ensure data directory exists for backup JSON file
 if (!fs.existsSync(DATA_DIR)) {
@@ -2117,6 +2134,72 @@ async function updateAutoroleAsync(guildId, changes) {
   }
 }
 
+function readLevelingAndSyncBackup(guildId, stored) {
+  const leveling = { ...LEVELING_DEFAULTS, ...stored?.leveling?.toObject() }
+  const settings = loadSettings()
+  const backup = { ...LEVELING_DEFAULTS, ...settings[guildId]?.leveling }
+  if (!isDeepStrictEqual(leveling, backup)) {
+    settings[guildId] = { guildId, commandPermissions: {}, ...settings[guildId], leveling }
+    saveSettings(settings)
+  }
+  return leveling
+}
+
+/**
+ * Get the leveling settings for a guild from MongoDB, never from the backup or the cache
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Leveling settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+async function getLevelingAsync(guildId) {
+  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
+  return runInOrder(`leveling settings ${guildId}`, async () =>
+    readLevelingAndSyncBackup(guildId, await GuildSettings.findOne({ guildId }))
+  )
+}
+
+function cacheLeveling(guildId, leveling) {
+  const entry = { leveling, expiresAt: Date.now() + LEVELING_CACHE_MS }
+  levelingCache.set(guildId, entry)
+  leveling.catch(() => {
+    if (levelingCache.get(guildId) === entry) levelingCache.delete(guildId)
+  })
+  return leveling
+}
+
+/**
+ * Get leveling settings that are up to 30 seconds old, because every message needs them
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Leveling settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+function getCachedLevelingAsync(guildId) {
+  const cached = levelingCache.get(guildId)
+  if (cached?.expiresAt > Date.now()) return cached.leveling
+
+  return cacheLeveling(guildId, getLevelingAsync(guildId))
+}
+
+/**
+ * Change some leveling settings for a guild (async, saves to MongoDB, then to JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The leveling settings to change
+ * @throws If MongoDB can't be written
+ */
+async function updateLevelingAsync(guildId, changes) {
+  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
+  const update = Object.entries(changes).map(([key, value]) => [`leveling.${key}`, value])
+  await runInOrder(`leveling settings ${guildId}`, async () => {
+    const stored = await GuildSettings.findOneAndUpdate(
+      { guildId },
+      { $set: Object.fromEntries(update) },
+      { upsert: true, runValidators: true, returnDocument: 'after' }
+    )
+    cacheLeveling(guildId, Promise.resolve(readLevelingAndSyncBackup(guildId, stored)))
+  })
+  logger.info({ guildId, changes }, 'Leveling settings updated (MongoDB + JSON)')
+}
+
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
   loadSettings,
@@ -2174,6 +2257,9 @@ module.exports = {
   getWelcomeMessageAsync,
   getAutoroleAsync,
   updateAutoroleAsync,
+  getLevelingAsync,
+  getCachedLevelingAsync,
+  updateLevelingAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,

@@ -280,6 +280,7 @@ registerJobHandler(JOB_TYPE, async (job, client) => {
 })
 
 module.exports = {
+  fetchMember,
   getRoleProblem,
   loadMembers,
   loadMembersForRestore,

@@ -44,6 +44,13 @@ stub('../utils/scheduler', {
   },
 })
 
+stub('../utils/leveling', {
+  handleJoin: noop,
+  handleUpdate: noop,
+  handleLeave: noop,
+  handleGuildRemoved: noop,
+})
+
 let saved
 stub('../models/GuildSettings', { find: async () => [] })
 stub('../models/SavedMemberRoles', {

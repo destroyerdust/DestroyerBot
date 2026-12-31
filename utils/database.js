@@ -56,6 +56,7 @@ function getConnectionStatus() {
 
 // Handle connection events
 mongoose.connection.on('connected', () => {
+  isConnected = true // Before mongoose.connect() returns, for the other listeners of this event
   logger.info('Mongoose connected to MongoDB')
 })
 
