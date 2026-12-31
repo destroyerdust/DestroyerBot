@@ -72,14 +72,43 @@ async function awardXp(ids, { xpMin, xpMax, cooldownSeconds }) {
 }
 
 /**
+ * Change a member's XP for an admin, within the limits
+ * @param {{guildId: string, userId: string}} ids
+ * @param {'add'|'remove'|'set'} action
+ * @param {number} amount
+ * @returns {Promise<{before: number, after: number}>} The XP before and after
+ */
+async function changeXp(ids, action, amount) {
+  const xp = { $ifNull: ['$xp', 0] }
+  const wanted = { add: { $add: [xp, amount] }, remove: { $subtract: [xp, amount] }, set: amount }
+  const stored = await changeMember(ids, {
+    xp: { $max: [0, { $min: [wanted[action], MAX_XP] }] },
+  })
+  const before = stored?.xp ?? 0
+  const after = { add: before + amount, remove: before - amount, set: amount }[action]
+  return { before, after: Math.max(0, Math.min(after, MAX_XP)) }
+}
+
+/**
+ * Delete a member's XP
+ * @param {{guildId: string, userId: string}} ids
+ * @returns {Promise<number>} The XP they had
+ */
+async function resetXp(ids) {
+  return (await MemberLevel.findOneAndDelete(ids))?.xp ?? 0
+}
+
+/**
  * Give a member the reward roles of their level, and remove the ones that no longer fit.
  * Roles change one at a time, because discord.js sends the full role list for several,
  * which could undo a role that autorole just gave.
  * @param {import('discord.js').GuildMember} member
  * @param {number} level
  * @param {Object} settings - Leveling settings
+ * @param {boolean} [wasLowered] - Also remove roles above the level. Otherwise those are kept,
+ * because someone may have given them by hand
  */
-async function updateRewardRoles(member, level, settings) {
+async function updateRewardRoles(member, level, settings, wasLowered = false) {
   if (settings.rewards.length === 0) return
   const { guild } = member
   const context = { guildId: guild.id, userId: member.id }
@@ -97,6 +126,7 @@ async function updateRewardRoles(member, level, settings) {
     .sort((a, b) => a.level - b.level)
   const earned = rewards.filter((reward) => reward.level <= level).map(({ roleId }) => roleId)
   const keep = settings.rewardMode === 'highestOnly' ? earned.slice(-1) : earned
+  const outdated = wasLowered ? rewards.map(({ roleId }) => roleId) : earned
 
   const change = async (action, roleIds) => {
     for (const roleId of new Set(roleIds)) {
@@ -114,7 +144,7 @@ async function updateRewardRoles(member, level, settings) {
   )
   await change(
     'remove',
-    earned.filter((roleId) => has(roleId) && !keep.includes(roleId))
+    outdated.filter((roleId) => has(roleId) && !keep.includes(roleId))
   )
 }
 
@@ -317,6 +347,35 @@ async function catchUp(client) {
   }
 }
 
+/**
+ * Delete all XP of a server
+ * @param {string} guildId
+ * @returns {Promise<{userId: string, xp: number}[]>} What the members in the server had
+ */
+async function resetServer(guildId) {
+  const stored = await MemberLevel.find({ guildId, inGuild: true }, 'userId xp').lean()
+  await MemberLevel.deleteMany({ guildId })
+  return stored
+}
+
+/**
+ * Remove the reward roles that members had before their server was reset
+ * @param {import('discord.js').Guild} guild
+ * @param {{userId: string, xp: number}[]} stored
+ * @param {Object} settings - Leveling settings
+ */
+async function removeOldRewardRoles(guild, stored, settings) {
+  const lowest = Math.min(...settings.rewards.map(({ level }) => level))
+  const userIds = stored
+    .filter(({ xp }) => getLevelProgress(xp).level >= lowest)
+    .map(({ userId }) => userId)
+  for (const [userId, member] of await fetchMembers(guild, userIds)) {
+    // This can take a while in a large server, so they may have earned a role again
+    const current = await MemberLevel.findOne({ guildId: guild.id, userId })
+    await updateRewardRoles(member, getLevelProgress(current?.xp ?? 0).level, settings, true)
+  }
+}
+
 // Who is on the leaderboard, in which order. /rank must follow the same rules
 const ranked = (guildId) => ({ guildId, inGuild: true, xp: { $gt: 0 } })
 const RANK_ORDER = { xp: -1, userId: 1 }
@@ -391,6 +450,11 @@ module.exports = {
   getRank,
   getLeaderboard,
   runLevelingCommand,
+  changeXp,
+  resetXp,
+  resetServer,
+  removeOldRewardRoles,
+  updateRewardRoles,
   handleMessage,
   handleJoin,
   handleUpdate,

@@ -31,7 +31,7 @@ const COMMAND_GROUPS = [
     subcategories: [
       { name: 'Members and messages', commands: ['kick', 'setnick', 'clean'] },
       { name: 'Logs and welcome', commands: ['log', 'welcome', 'autorole'] },
-      { name: 'Leveling', commands: ['rank', 'leaderboard', 'leveling'] },
+      { name: 'Leveling', commands: ['rank', 'leaderboard', 'leveling', 'xp'] },
       { name: 'Command access', commands: ['permission', 'togglecommand'] },
     ],
   },
