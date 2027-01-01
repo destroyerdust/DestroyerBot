@@ -463,13 +463,19 @@ const actions = {
     return { answer: `Removed <@${userId}>.` }
   },
 
-  async close(guild, ticket, actor, { reason }) {
+  /** With `quietSince`, the ticket stays open if someone writes before it is closed */
+  async close(guild, ticket, actor, { reason, quietSince }) {
     if (ticket.status !== 'open') return { problem: 'This ticket is already closed.' }
     const thread = await findThread(guild, ticket)
     const problem = await saveTranscript(guild, ticket, thread, actor, reason)
     if (problem) return { problem }
-    const filter = { _id: ticket._id, status: 'open' }
-    await change(filter, closedBy(actor, reason), toEvent('closed', actor))
+    const filter = {
+      _id: ticket._id,
+      status: 'open',
+      ...(quietSince && { lastActivityAt: quietSince }),
+    }
+    const closed = await change(filter, closedBy(actor, reason), toEvent('closed', actor))
+    if (!closed) return {}
     await postNote(thread, `<@${actor.id}> closed this ticket.${describeReason(reason)}`)
     return { answer: 'Ticket closed.', isClosed: true }
   },
@@ -848,7 +854,10 @@ async function checkActivity(guild, ticket, { days, notice }) {
   if (now < warnedAt.getTime() + notice) return
 
   const reason = `Nobody wrote here for ${formatDays(days)}.`
-  const result = await actions.close(guild, ticket, getBotActor(guild), { reason })
+  const result = await actions.close(guild, ticket, getBotActor(guild), {
+    reason,
+    quietSince: lastActivityAt,
+  })
   if (result.problem) {
     await postNote(thread, result.problem)
     // Wait as long as after a warning, so that the note doesn't come every 5 minutes
@@ -859,13 +868,16 @@ async function checkActivity(guild, ticket, { days, notice }) {
 }
 
 async function sweepServer(guild) {
-  const justClosed = { $gte: new Date(Date.now() - DAY_MS) }
-  const closed = await Ticket.find({ guildId: guild.id, status: 'closed', closedAt: justClosed })
-  for (const { id, threadId } of closed) {
-    // The bot stopped or Discord failed before the thread was locked
-    const isArchived = guild.channels.cache.get(threadId)?.archived ?? true
-    if (!isArchived) await lockClosedThread(guild, id)
-  }
+  // The bot stopped or Discord failed before the thread of a closed ticket was locked
+  const active = guild.channels.cache.filter(
+    (channel) => isTicketThread(channel) && !channel.archived
+  )
+  const closed = await Ticket.find({
+    guildId: guild.id,
+    status: 'closed',
+    threadId: { $in: [...active.keys()] },
+  })
+  for (const { id } of closed) await lockClosedThread(guild, id)
 
   const { autoCloseDays: days } = await getTicketsAsync(guild.id)
   if (days === 0) return

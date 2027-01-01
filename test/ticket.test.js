@@ -2000,6 +2000,23 @@ test('a message from a person restarts the timer', { skip }, async () => {
   assert.equal((await load(ticket)).status, 'closed')
 })
 
+test('a message during the automatic close keeps the ticket open', { skip }, async () => {
+  await setUp({ transcriptChannelId: ARCHIVE })
+  const ticket = await openTicket()
+  await sweepAt(NOW + 6 * DAY)
+  refuse = async (call) => {
+    if (call !== `post /channels/${ARCHIVE}/messages`) return
+    refuse = () => {}
+    await write(ticket, USER, 'Wait!')
+  }
+  await sweepAt(NOW + 7 * DAY)
+  assert.equal(transcripts().length, 1)
+  assert.equal((await load(ticket)).status, 'open')
+  assert.deepEqual(await stateOf(ticket), ['staff', NOW + 7 * DAY, null])
+  assert.deepEqual([threadOf(ticket).locked, threadOf(ticket).archived], [false, false])
+  assert.equal(notesIn(ticket).at(-1), 'Wait!')
+})
+
 test('the time follows the settings, and 0 turns it off', { skip }, async () => {
   await setUp({ autoCloseDays: 0 })
   const ticket = await openTicket()
@@ -2109,7 +2126,7 @@ test('a closed ticket that was not locked before a crash is locked later', { ski
   assert.equal(await inTicket(ticket, 'close', HELPER), 'Ticket closed.')
   assert.equal(threadOf(ticket).locked, false)
   refuse = () => {}
-  at(NOW + 5 * MINUTE)
+  at(NOW + 3 * DAY)
   await restart()
   assert.deepEqual([threadOf(ticket).locked, threadOf(ticket).archived], [true, true])
   calls = []
