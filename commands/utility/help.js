@@ -35,7 +35,7 @@ const COMMAND_GROUPS = [
       { name: 'Birthdays', commands: ['birthday', 'birthday-admin'] },
       { name: 'Giveaways', commands: ['giveaway', 'giveaway-settings'] },
       { name: 'Live alerts', commands: ['live'] },
-      { name: 'Tickets', commands: ['ticket-settings'] },
+      { name: 'Tickets', commands: ['ticket', 'ticket-settings'] },
       { name: 'Command access', commands: ['permission', 'togglecommand'] },
     ],
   },
