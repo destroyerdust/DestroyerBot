@@ -18,6 +18,8 @@ const GuildSettings = require('../models/GuildSettings')
 const LiveChannel = require('../models/LiveChannel')
 const LivePost = require('../models/LivePost')
 const { getConnectionStatus } = require('./database')
+const { isRefusal } = require('./discordErrors')
+const { createGuildCleanup } = require('./guildCleanup')
 const { deleteLiveAsync, getLiveAsync } = require('./guildSettings')
 const { fillPlaceholdersOnce, getChannelProblem } = require('./leveling')
 const platforms = require('./livePlatforms')
@@ -25,12 +27,9 @@ const { PlatformError } = require('./livePlatforms/request')
 const { advance } = require('./liveSession')
 const { canPostIn } = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
-const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
-const JOB_TYPE = 'live-cleanup'
 const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * MINUTE_MS
-const CLEANUP_DELAY_MS = 30 * DAY_MS
 const POST_LIFETIME_MS = 7 * DAY_MS
 const MAX_WAIT_MS = 30 * MINUTE_MS
 const EDIT_INTERVAL_MS = 5 * MINUTE_MS
@@ -41,14 +40,6 @@ const MAX_TITLE_LENGTH = 256
 const COLOR = 0x5865f2
 
 const UNAVAILABLE = 'Live alerts are unavailable right now. Try again later.'
-
-// Errors that a second try would not change
-const REFUSALS = [
-  RESTJSONErrorCodes.UnknownMessage,
-  RESTJSONErrorCodes.UnknownChannel,
-  RESTJSONErrorCodes.MissingAccess,
-  RESTJSONErrorCodes.MissingPermissions,
-]
 
 // Without a connection, nothing reached Discord
 const NOT_CONNECTED = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']
@@ -265,7 +256,7 @@ async function tryRequest(context, run) {
     if (error.code !== RESTJSONErrorCodes.UnknownMessage) {
       logger.warn({ ...context, error: error.message }, 'Live alert failed')
     }
-    if (REFUSALS.includes(error.code)) return 'refused'
+    if (isRefusal(error)) return 'refused'
     return error.status || NOT_CONNECTED.includes(error.code) ? 'failed' : 'unanswered'
   }
 }
@@ -591,45 +582,11 @@ function startChecking(client) {
   }
 }
 
-/**
- * Plan to delete a server's live settings 30 days after the bot left
- * @param {string} guildId
- */
-async function handleGuildRemoved(guildId) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId })
-  if (!(await GuildSettings.exists({ guildId, live: { $exists: true } }))) return
-  await scheduleJob({
-    type: JOB_TYPE,
-    guildId,
-    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
-  })
-}
-
-/**
- * Keep the live settings of a server that the bot returned to
- * @param {string} guildId
- */
-async function handleGuildJoined(guildId) {
-  if (getConnectionStatus()) await cancelJobs({ type: JOB_TYPE, guildId })
-}
-
-/**
- * Catch up on servers the bot joined or left while it was offline
- * @param {import('discord.js').Client} client
- */
-async function catchUp(client) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
-  for (const guildId of await GuildSettings.distinct('guildId', { live: { $exists: true } })) {
-    if (client.guilds.cache.has(guildId)) continue
-    const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
-    if (planned.length === 0) await handleGuildRemoved(guildId)
-  }
-}
-
-registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
-  if (!client.guilds.cache.has(guildId)) await deleteLiveAsync(guildId)
+const cleanup = createGuildCleanup({
+  type: 'live-cleanup',
+  findGuildIds: (filter) =>
+    GuildSettings.distinct('guildId', { ...filter, live: { $exists: true } }),
+  deleteData: deleteLiveAsync,
 })
 
 module.exports = {
@@ -645,7 +602,5 @@ module.exports = {
   lookUpStreamer,
   checkPlatform,
   startChecking,
-  handleGuildRemoved,
-  handleGuildJoined,
-  catchUp,
+  ...cleanup,
 }

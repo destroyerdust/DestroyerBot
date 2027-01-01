@@ -3,15 +3,14 @@ const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const { createGuildCleanup } = require('./guildCleanup')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { LEVEL_STARTS, MAX_XP, getLevelProgress } = require('./levelCurve')
 const { runCommand } = require('./runCommand')
 const { runInOrder } = require('./runInOrder')
-const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
+const { registerJobHandler } = require('./scheduler')
 
-const JOB_TYPE = 'leveling-cleanup'
 const WEBSITE_CHANGE_JOB_TYPE = 'leveling-rewards'
-const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 const END_OF_TIME = new Date(8.64e15)
 const MAX_MESSAGE_LENGTH = 2000
 const MEMBERS_PER_REQUEST = 100 // Discord's limit
@@ -342,19 +341,11 @@ async function checkMembers(guild) {
   }
 }
 
-/**
- * Plan to delete a server's XP 30 days after the bot left
- * @param {string} guildId
- */
-async function handleGuildRemoved(guildId) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId })
-  await scheduleJob({
-    type: JOB_TYPE,
-    guildId,
-    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
-  })
-}
+const cleanup = createGuildCleanup({
+  type: 'leveling-cleanup',
+  findGuildIds: (filter) => MemberLevel.distinct('guildId', filter),
+  deleteData: (guildId) => MemberLevel.deleteMany({ guildId }),
+})
 
 /**
  * Keep the XP of a server that was added or became available again, and catch up on its members
@@ -362,7 +353,7 @@ async function handleGuildRemoved(guildId) {
  */
 async function handleGuildJoined(guild) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: guild.id })
+  await cleanup.handleGuildJoined(guild.id)
   await checkMembers(guild)
 }
 
@@ -372,16 +363,12 @@ async function handleGuildJoined(guild) {
  */
 async function catchUp(client) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
+  await cleanup.catchUp(client)
   for (const guildId of await MemberLevel.distinct('guildId')) {
     const guild = client.guilds.cache.get(guildId)
+    if (!guild?.available) continue
     try {
-      if (guild) {
-        if (guild.available) await checkMembers(guild)
-        continue
-      }
-      const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
-      if (planned.length === 0) await handleGuildRemoved(guildId)
+      await checkMembers(guild)
     } catch (error) {
       logger.warn({ guildId, error: error.message }, 'Could not catch up on leveling')
     }
@@ -482,10 +469,6 @@ async function runLevelingCommand(interaction, run, { isPublic } = {}) {
   )
 }
 
-registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
-  if (!client.guilds.cache.has(guildId)) await MemberLevel.deleteMany({ guildId })
-})
-
 async function updateRewardRolesAfterWebsiteChange({ guildId, data }, client) {
   const guild = client.guilds.cache.get(guildId)
   if (!guild) return
@@ -516,7 +499,7 @@ module.exports = {
   handleJoin,
   handleUpdate,
   handleLeave,
-  handleGuildRemoved,
+  handleGuildRemoved: cleanup.handleGuildRemoved,
   handleGuildJoined,
   catchUp,
 }

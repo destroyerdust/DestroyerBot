@@ -256,6 +256,9 @@ Events in `events/` directory: `channelDelete.js`, `clientReady.js`, `guildAvail
 
 - `utils/guildSettings.js` - All guild settings operations (permissions, logging, welcome messages)
 - `utils/database.js` - MongoDB connection management, performance monitoring, index analysis
+- `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
+- `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
+- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`
 - `models/GuildSettings.js` - Mongoose schema with `findOrCreate()` static method
 
 ## Important Conventions

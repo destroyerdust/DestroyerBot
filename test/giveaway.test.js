@@ -1,5 +1,6 @@
 const { after, before, beforeEach, mock, test } = require('node:test')
 const assert = require('node:assert/strict')
+const { randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const { setTimeout: sleep } = require('node:timers/promises')
 
@@ -54,6 +55,7 @@ const {
   ApplicationCommandOptionType: OptionType,
   Client,
   Collection,
+  DiscordAPIError,
   InteractionResponseType,
   Partials,
   PermissionFlagsBits: Flags,
@@ -162,7 +164,8 @@ const guildData = () => ({
   members: [BOT, OWNER, ADMIN, HOST, USER, FRIEND, THIRD].map((id) => memberData(id)),
 })
 
-const discordError = (code) => Object.assign(new Error(`Discord error ${code}`), { code })
+const discordError = (code) =>
+  new DiscordAPIError({ code, message: `Discord error ${code}` }, code, 403, 'POST', 'url', {})
 
 let lastId = 9000
 const nextId = () => String(++lastId)
@@ -424,14 +427,14 @@ const manyUsers = (count) => Array.from({ length: count }, (_, i) => String(4000
 
 /** What the web panel stores to start a giveaway */
 async function startOnWeb(fields) {
-  const request = { action: 'start', requestedAt: new Date() }
+  const request = { id: randomUUID(), action: 'start', requestedAt: new Date() }
   const giveaway = await Giveaway.create(giveawayData({ request, ...fields }))
   await planRequest(giveaway)
   return giveaway
 }
 /** What the web panel stores to change one */
 async function askOnWeb({ id }, action, userId = null) {
-  const request = { action, userId, requestedAt: new Date() }
+  const request = { id: randomUUID(), action, userId, requestedAt: new Date() }
   await Giveaway.updateOne({ _id: id }, { $set: { request, problem: null } })
   await planRequest({ id })
 }
@@ -1539,7 +1542,7 @@ test('a bot that is removed while it posts a giveaway does not start it', { skip
 test('a bot that was removed while offline cancels them at startup', { skip }, async () => {
   const fields = { guildId: '2000', endsAt: new Date(NOW + 60 * DAY) }
   const active = await Giveaway.create(giveawayData({ ...fields, status: 'active' }))
-  const request = { action: 'start', requestedAt: new Date() }
+  const request = { id: randomUUID(), action: 'start', requestedAt: new Date() }
   const starting = await Giveaway.create(giveawayData({ ...fields, request }))
   await restart()
   await assertCancelled(active, NOW)
