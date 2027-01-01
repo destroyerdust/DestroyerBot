@@ -12,9 +12,9 @@ const logger = require('../logger')
 const Giveaway = require('../models/Giveaway')
 const GiveawayEntry = require('../models/GiveawayEntry')
 const { getConnectionStatus } = require('./database')
+const { isRefusal, wasDeleted } = require('./discordErrors')
 const { getGiveawayAsync } = require('./guildSettings')
 const { fetchMembers } = require('./leveling')
-const { wasDeleted } = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 const { MAX_RUNS, cancelJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -52,9 +52,6 @@ const getPostUrl = ({ guildId, channelId, messageId }) =>
   `https://discord.com/channels/${guildId}/${channelId}/${messageId}`
 
 const finishedNow = () => ({ endedAt: new Date(), deleteAt: new Date(Date.now() + KEEP_MS) })
-
-// Discord understood the request and said no, so trying again won't help. Lower codes are timeouts
-const isRefusal = ({ code }) => code >= 10_000
 
 /** Put items in a random order (Fisher-Yates) */
 function shuffle(items) {
@@ -171,7 +168,7 @@ async function refuse(guild, { _id, channelId, request, status }, problem) {
   // The web panel can't show a channel mention
   const name = guild.channels.cache.get(channelId)?.name
   await Giveaway.updateOne(
-    { _id, status, 'request.requestedAt': request.requestedAt },
+    { _id, status, 'request.id': request.id },
     {
       $set: {
         problem: problem.replace(`<#${channelId}>`, name ? `#${name}` : 'that channel'),
