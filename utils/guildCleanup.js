@@ -1,3 +1,4 @@
+const logger = require('../logger')
 const { getConnectionStatus } = require('./database')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -39,8 +40,12 @@ function createGuildCleanup({ type, findGuildIds, deleteData }) {
     await cancelJobs({ type, guildId: { $in: [...client.guilds.cache.keys()] } })
     for (const guildId of await findGuildIds()) {
       if (client.guilds.cache.has(guildId)) continue
-      const planned = await findJobs({ type, guildId, status: { $ne: 'failed' } })
-      if (planned.length === 0) await handleGuildRemoved(guildId)
+      try {
+        const planned = await findJobs({ type, guildId, status: { $ne: 'failed' } })
+        if (planned.length === 0) await handleGuildRemoved(guildId)
+      } catch (error) {
+        logger.warn({ guildId, type, error: error.message }, 'Could not plan a cleanup')
+      }
     }
   }
 
