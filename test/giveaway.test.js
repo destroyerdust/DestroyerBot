@@ -1026,6 +1026,25 @@ test('winners are told later if Discord is down at the end', { skip }, async () 
   assert.deepEqual(errors, [])
 })
 
+test('entries expire with their giveaway, also if the first try fails', { skip }, async (t) => {
+  const giveaway = await startWithEntries({ duration: '60d' }, [USER, FRIEND])
+  t.mock.method(
+    GiveawayEntry,
+    'updateMany',
+    async () => {
+      throw new Error('MongoDB is down')
+    },
+    { times: 1 }
+  )
+  await say('giveaway end', { giveaway: giveaway.id })
+  await checkAt(NOW + MINUTE)
+  const { deleteAt } = await load(giveaway)
+  assert.equal(deleteAt.getTime(), NOW + 30 * DAY)
+  const expiries = await GiveawayEntry.distinct('deleteAt', { giveawayId: giveaway.id })
+  assert.deepEqual(expiries, [deleteAt])
+  assert.equal(pinged().length, 1)
+})
+
 test('a giveaway still ends after Discord was down for a long time', { skip }, async () => {
   const giveaway = await startWithEntries({}, [USER])
   refuse = (call) => call.startsWith('get /channels') && new Error('Service Unavailable')

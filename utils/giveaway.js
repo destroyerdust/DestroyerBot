@@ -386,16 +386,18 @@ const createAnnouncement = (userIds, isReroll) => ({
   userIds,
 })
 
+/** Do what follows from the end of a giveaway. Safe to repeat */
+async function showEnd(guild, { _id, id, deleteAt }) {
+  await GiveawayEntry.updateMany({ giveawayId: _id }, { $set: { deleteAt } })
+  await updatePost(guild, id)
+}
+
 /** Save the end of an active giveaway, and show it */
 async function finish(guild, giveaway, changes) {
   const filter = { _id: giveaway._id, status: 'active' }
   const finished = await change(filter, { ...changes, ...finishedNow() })
   if (!finished) return { problem: ENDED }
-  await runOrRetry(finished, async () => {
-    const { _id: giveawayId, deleteAt } = finished
-    await GiveawayEntry.updateMany({ giveawayId }, { $set: { deleteAt } })
-    await updatePost(guild, finished.id)
-  })
+  await runOrRetry(finished, () => showEnd(guild, finished))
   return { giveaway: finished }
 }
 
@@ -596,9 +598,9 @@ async function runEndJob({ guildId, data: { giveawayId } }, client) {
   if (!giveaway) return
   await runOrRetry(giveaway, async () => {
     if (giveaway.status === 'starting') await start(guild, giveawayId)
-    else if (giveaway.status === 'active' && giveaway.endsAt <= new Date()) {
-      await end(guild, giveaway)
-    } else await updatePost(guild, giveawayId)
+    else if (giveaway.status !== 'active') await showEnd(guild, giveaway)
+    else if (giveaway.endsAt <= new Date()) await end(guild, giveaway)
+    else await updatePost(guild, giveawayId)
   })
 }
 
