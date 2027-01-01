@@ -50,6 +50,9 @@ const REFUSALS = [
   RESTJSONErrorCodes.MissingPermissions,
 ]
 
+// Without a connection, nothing reached Discord
+const NOT_CONNECTED = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']
+
 /** Platforms that failed: how often in a row, when to ask again, and what happened */
 const waits = new Map()
 const refreshTimes = new Map()
@@ -250,7 +253,8 @@ const finish = (filter) =>
 
 /**
  * Run a request about a post, and sort its errors
- * @returns {Promise<'done'|'refused'|'failed'>} 'refused' if trying again is pointless
+ * @returns {Promise<'done'|'refused'|'failed'|'unanswered'>} 'refused' if trying again is pointless,
+ * 'unanswered' if Discord may have done it
  */
 async function tryRequest(context, run) {
   try {
@@ -261,7 +265,8 @@ async function tryRequest(context, run) {
     if (error.code !== RESTJSONErrorCodes.UnknownMessage) {
       logger.warn({ ...context, error: error.message }, 'Live alert failed')
     }
-    return REFUSALS.includes(error.code) ? 'refused' : 'failed'
+    if (REFUSALS.includes(error.code)) return 'refused'
+    return error.status || NOT_CONNECTED.includes(error.code) ? 'failed' : 'unanswered'
   }
 }
 
@@ -308,16 +313,20 @@ async function postAlert({ guild, settings, streamer }, channel, unconfirmed) {
   const nonce = createHash('sha256')
     .update(`${guild.id}:${channel.id}:${channel.streamId}`)
     .digest('hex')
+  let posted
   const result = await tryRequest(context, async () => {
-    const { id: messageId } = await target.send({
+    posted = await target.send({
       ...buildAlert(channel, { message, roleId: isRoleMissing ? null : roleId }),
       // If Discord got the post but its answer was lost, the next try doesn't post it again
       nonce: nonce.slice(0, 25),
       enforceNonce: true,
     })
-    await LivePost.updateOne({ _id: post._id }, { $set: { channelId, messageId } })
   })
+  if (result === 'done') {
+    await LivePost.updateOne({ _id: post._id }, { $set: { channelId, messageId: posted.id } })
+  }
   if (result === 'refused') await finish({ _id: post._id })
+  // The record of an unanswered one stays, because the post may be there
   if (result === 'failed') await LivePost.deleteOne({ _id: post._id })
 }
 
@@ -350,7 +359,7 @@ async function finishPost(client, post, channel, session) {
         ? target.messages.delete(post.messageId)
         : target.messages.edit(post.messageId, buildEndedPost(post, channel, session))
     )
-    if (result === 'failed') return
+    if (result === 'failed' || result === 'unanswered') return
   }
   await finish({ _id: post._id })
 }
