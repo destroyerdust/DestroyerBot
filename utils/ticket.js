@@ -8,7 +8,6 @@ const {
   ButtonStyle,
   ChannelType,
   ComponentType,
-  DiscordAPIError,
   MessageFlags,
   PermissionFlagsBits,
   RESTJSONErrorCodes,
@@ -22,9 +21,10 @@ const GuildSettings = require('../models/GuildSettings')
 const Ticket = require('../models/Ticket')
 const { fetchMember } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const { isRefusal, wasDeleted } = require('./discordErrors')
 const { getTicketsAsync, updateTicketsAsync } = require('./guildSettings')
 const { fetchMembers } = require('./leveling')
-const { deletePost, toDiscordEmoji, wasDeleted } = require('./roleMenu')
+const { deletePost, toDiscordEmoji } = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 const { MAX_RUNS, cancelJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 const { buildTranscript } = require('./transcript')
@@ -73,9 +73,6 @@ const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
  */
 const isTicketThread = (channel) =>
   channel.type === ChannelType.PrivateThread && channel.ownerId === channel.client.user.id
-
-// Discord understood the request and said no, so trying again won't help. Lower codes are timeouts
-const isRefusal = (error) => error instanceof DiscordAPIError && error.code >= 10_000
 
 /** The web panel shows problems as plain text, which can't contain a channel mention */
 function toPlainText(guild, text) {
