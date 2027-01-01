@@ -40,7 +40,7 @@ const RECENT_MESSAGES = 50 // Enough to skip what the bot wrote after the last p
 const MAX_EVENTS = 100
 const MAX_BATCH = 100 // Discord's limit for messages in one request
 const MAX_REASON_LENGTH = 500
-const MAX_FILES = 10 // Discord's limit for files in one message
+const MAX_FILES = 3 // Discord takes 25 MiB in one message, and a file has up to 8
 const PANEL_PERMISSIONS = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,

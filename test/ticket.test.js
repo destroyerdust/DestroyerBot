@@ -1580,7 +1580,8 @@ test('a transcript that is too big becomes several files', { skip }, async () =>
   const saved = transcripts()
   assert.deepEqual(
     saved.map(({ files }) => files.length),
-    [10, 1]
+    [3, 3, 3, 2],
+    'Discord takes up to 25 MiB in one message'
   )
   const files = saved.flatMap(filesOf)
   assert.deepEqual(
