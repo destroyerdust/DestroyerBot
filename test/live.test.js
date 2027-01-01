@@ -1775,3 +1775,74 @@ test('the command is for servers only, and needs Manage Server', () => {
     ]
   )
 })
+
+test('a stream that ends during a Discord outage is finished afterwards', { skip }, async () => {
+  await followNinja()
+  const guild = client.guilds.cache.get(GUILD)
+  goLive()
+  await check()
+  stop()
+  guild.available = false
+  await pass(12)
+  assert.equal(edits.length, 0)
+  guild.available = true
+  await pass(1)
+  assert.match(edits[0].content, /has ended/)
+})
+
+test('a server with alerts off gets no post of a stream that others get', { skip }, async () => {
+  addGuild(OTHER_GUILD)
+  await updateLiveAsync(OTHER_GUILD, { channelId: channelOf(OTHER_GUILD) })
+  await follow('ninja', {}, OTHER_GUILD)
+  await followNinja()
+  goLive()
+  await check()
+  assert.deepEqual(
+    sent.map(({ channelId }) => channelId),
+    [channelOf(GUILD)]
+  )
+})
+
+test('a failed youtube post is tried again at the next check', { skip }, async () => {
+  await turnOn()
+  await follow('@chess', { platform: 'youtube' })
+  await check('youtube')
+  goLive(YOUTUBE_ID, {}, 'youtube')
+  sendErrors = [new Error('Discord is down')]
+  await check('youtube')
+  minutes(5)
+  await check('youtube')
+  assert.equal(sent.length, 1)
+})
+
+test('a name that cannot be looked up does not slow the checks down', { skip }, async () => {
+  await followNinja()
+  await follow('broken')
+  failures.twitch = (url) => (url.includes('login=broken') ? json({}, 500) : undefined)
+  await pass(60)
+  requests = []
+  await pass(10)
+  assert.ok(requestsTo('helix/streams').length >= 5)
+})
+
+test('two youtube channels looked up at once do not pass the limit', { skip }, async () => {
+  process.env.YOUTUBE_MAX_CHANNELS = '1'
+  accounts.youtube.UCbbbbbbbbbbbbbbbbbbbbbb = 'Golang'
+  await follow('@chess', { platform: 'youtube' })
+  await follow('@golang', { platform: 'youtube' })
+  const found = await Promise.all(
+    ['@chess', '@golang'].map((name) => live.lookUpStreamer(client, 'youtube', name))
+  )
+  assert.deepEqual(
+    found.map(({ problem }) => problem),
+    [null, 'limit']
+  )
+})
+
+test('/live add leaves a platform alone that just asked the bot to wait', { skip }, async () => {
+  failures.twitch = () => json({}, 429, { 'Retry-After': '600' })
+  await add('ninja')
+  requests = []
+  assert.match(await add('shroud'), /^I can't reach Twitch right now/)
+  assert.deepEqual(requests, [])
+})

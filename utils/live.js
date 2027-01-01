@@ -549,7 +549,6 @@ async function checkPlatform(client, platform) {
     await markNotSetUp(platform, followers)
     return
   }
-  if (isWaiting(platform)) return
   await LiveChannel.updateMany(
     { platform, problem: 'notSetUp', platformId: { $ne: null } },
     { $set: { problem: null } }
