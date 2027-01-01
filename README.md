@@ -153,6 +153,27 @@ The same can be done in the web panel by members with Manage Server.
 
 The bot needs View Channel, Send Messages, Embed Links and Read Message History.
 
+### Live alerts
+
+The bot posts in a channel when a followed streamer goes live on Twitch, Kick or YouTube. It is off by default.
+
+**Features:**
+
+- `/live add` follows a streamer by name or link, up to 25 per server. Each one can have their own channel, message and role (`/live edit`)
+- The post shows the title, game, preview picture and start time, with a Watch button. It follows a new title or game within about 5 minutes
+- Twitch and Kick alerts arrive within about 2 minutes, YouTube alerts within about 6
+- One post per stream. A stream that drops and is back within 10 minutes keeps its post
+- After the stream, the post says that it ended and how long it was, or it is deleted (`/live on-end`)
+- An optional role to ping (`/live role`) and your own text (`/live message`). Nobody else is pinged
+- A streamer who was already live when you added them is only posted if the stream began in the last 10 minutes
+- YouTube Premieres are ignored. A scheduled stream is posted once it starts
+- `/live list` shows who is live now, `/live status` shows every setting and any problem, and `/live test` sends a sample
+- The settings are deleted 30 days after the bot leaves a server
+
+Each platform needs its own keys. See [Keys for live alerts](#keys-for-live-alerts). The bot runs without them, and `/live` says which platforms aren't set up.
+
+The bot needs View Channel, Send Messages and Embed Links. To ping a role that not everyone can mention, it also needs Mention Everyone. `/live` is for members with Manage Server.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -260,6 +281,10 @@ An automated moderation logging system that tracks message activities in Discord
 
 - `/giveaway` - Run giveaways and pick random winners (start, end, cancel, reroll, list). Only for hosts
 - `/giveaway-settings` - Choose who can run giveaways and how winners are told (status, host-role, dm-winners)
+
+#### Live alerts
+
+- `/live` - Tell the server when streamers go live (add, edit, remove, list, toggle, channel, message, role, on-end, status, test)
 
 #### Command access
 
@@ -371,6 +396,11 @@ POKEMON_API_KEY=your_pokemon_tcg_api_key
 RAIDER_IO_API_KEY=your_raider_io_api_key
 BLIZZARD_CLIENT_ID=your_blizzard_api_client_id
 BLIZZARD_CLIENT_SECRET=your_blizzard_api_client_secret
+TWITCH_CLIENT_ID=your_twitch_client_id
+TWITCH_CLIENT_SECRET=your_twitch_client_secret
+KICK_CLIENT_ID=your_kick_client_id
+KICK_CLIENT_SECRET=your_kick_client_secret
+YOUTUBE_API_KEY=your_youtube_api_key
 NOMINATIM_CONTACT=your_contact_email_for_geocoding
 MONGO_CONNECTION_STRING=mongodb+srv://username:password@cluster.mongodb.net/
 MONGO_DATABASE_NAME=database_name
@@ -389,14 +419,46 @@ LOG_LEVEL=debug
 - `RAIDER_IO_API_KEY`: Optional API key obtained from [raider.io](https://raider.io/) (provides higher rate limits for WoW character/guild lookups)
 - `BLIZZARD_CLIENT_ID`: Your Blizzard API client ID obtained from [Battle.net Developer Portal](https://develop.battle.net/) (required for wow command)
 - `BLIZZARD_CLIENT_SECRET`: Your Blizzard API client secret obtained from [Battle.net Developer Portal](https://develop.battle.net/) (required for wow command)
+- `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`: Optional, for Twitch live alerts
+- `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`: Optional, for Kick live alerts
+- `YOUTUBE_API_KEY`: Optional, for YouTube live alerts
+- `YOUTUBE_MAX_CHANNELS`: Optional. How many YouTube channels the bot follows across all servers (default: 30)
 - `MONGO_CONNECTION_STRING`: MongoDB connection string for database storage
 - `MONGO_DATABASE_NAME`: Name of the MongoDB database to use
 - `LOG_LEVEL`: Set the logging level (default: info, options: trace, debug, info, warn, error, fatal)
 - `NOMINATIM_CONTACT`: Contact email used with the Nominatim geocoding API (per their usage policy)
 
+### Keys for live alerts
+
+All three are free. Restart the bot after you add a key.
+
+**Twitch**
+
+1. Turn on two-factor authentication for your Twitch account
+2. Open the [Twitch developer console](https://dev.twitch.tv/console/apps) and click Register Your Application
+3. Enter a name and `http://localhost` as the OAuth redirect URL. The bot doesn't use the URL
+4. Pick a category, set the client type to Confidential and click Create
+5. Click Manage. Copy the client ID to `TWITCH_CLIENT_ID`, then click New Secret and copy it to `TWITCH_CLIENT_SECRET`
+
+**Kick**
+
+1. Turn on two-factor authentication for your Kick account
+2. Open the [Developer tab](https://kick.com/settings/developer) in your account settings and create an app
+3. Enter a name and `http://localhost` as the redirect URL. The bot doesn't use the URL and needs no scopes
+4. Copy the client ID to `KICK_CLIENT_ID` and the client secret to `KICK_CLIENT_SECRET`
+
+**YouTube**
+
+1. Create a project in the [Google Cloud console](https://console.cloud.google.com/)
+2. Open APIs & Services, then Library, and enable YouTube Data API v3
+3. Open Credentials and create an API key. Restrict it to YouTube Data API v3
+4. Copy it to `YOUTUBE_API_KEY`
+
+YouTube allows 10,000 requests a day, and each followed channel uses 288. Raise `YOUTUBE_MAX_CHANNELS` only after Google gave your project a higher limit. When the limit is reached, YouTube alerts stop until midnight in California.
+
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, birthdays, and giveaways. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, birthdays, giveaways, and live alerts. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 

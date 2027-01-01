@@ -1404,6 +1404,18 @@ test('/live add posts a stream that just began, and no older one', { skip }, asy
   assert.deepEqual(contents(), ['Ninja is live on Twitch!'])
 })
 
+test('/live add works right after a platform got its keys back', { skip }, async () => {
+  await turnOn()
+  await add('ninja')
+  delete process.env.TWITCH_CLIENT_ID
+  await check()
+  addGuild(OTHER_GUILD)
+  await follow('ninja', {}, OTHER_GUILD)
+  await removeStreamerAsync(GUILD, { platform: 'twitch', name: 'ninja' })
+  process.env.TWITCH_CLIENT_ID = SECRETS.TWITCH_CLIENT_ID
+  assert.equal(await add('ninja'), 'Following Ninja on Twitch.')
+})
+
 test('/live add explains every reason to refuse', { skip }, async () => {
   const notFound = (name) =>
     `I couldn't find ${name} on Twitch. Check the spelling or paste the link.`
@@ -1617,7 +1629,8 @@ test('/live status flags everything that does not work', { skip }, async () => {
   await check('youtube')
   await pass(61)
   assert.doesNotMatch(textOf(await command('status')), /24 hours/)
-  await pass(24 * 60)
+  minutes(24 * 60)
+  await pass(1)
   const text = textOf(await command('status'))
   for (const expected of [
     '<#404> (was deleted)',

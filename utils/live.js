@@ -445,7 +445,10 @@ function lookUpStreamer(client, platform, name) {
         await LiveChannel.deleteOne({ platform, names: name, platformId: null })
         return LiveChannel.findByIdAndUpdate(
           known._id,
-          { $set: { name: found.name, failingSince: null }, $addToSet: { names: name } },
+          {
+            $set: { name: found.name, problem: null, failingSince: null },
+            $addToSet: { names: name },
+          },
           { returnDocument: 'after' }
         )
       }
