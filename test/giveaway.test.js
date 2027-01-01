@@ -515,8 +515,24 @@ test('admins turn winner DMs on and off', { skip }, async () => {
   assert.equal((await getGiveawayAsync(GUILD)).dmWinners, false)
 })
 
+test(
+  'the status shows every giveaway setting, and host roles that were deleted',
+  { skip },
+  async () => {
+    const status = async () =>
+      fieldsOf({ embeds: [(await command('giveaway-settings status')).embed] })
+    assert.deepEqual(await status(), { 'Host roles': 'None', 'DM to winners': 'Off' })
+    await updateGiveawayAsync(GUILD, { hostRoleIds: [HOST_ROLE, '77'], dmWinners: true })
+    assert.deepEqual(await status(), {
+      'Host roles': `<@&${HOST_ROLE}>, <@&77> (was deleted)`,
+      'DM to winners': 'On',
+    })
+  }
+)
+
 test('the settings command says so while MongoDB is down', { skip }, async () => {
   await whileMongoIsDown(async () => {
+    assert.equal(await say('giveaway-settings status'), UNAVAILABLE)
     assert.equal(await changeHostRole('add'), UNAVAILABLE)
     assert.equal(await say('giveaway-settings dm-winners', { enabled: true }), UNAVAILABLE)
   })

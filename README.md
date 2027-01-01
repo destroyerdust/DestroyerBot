@@ -147,7 +147,7 @@ A host posts a giveaway with an Enter button and an end time. The bot picks rand
 - If the post was deleted, the giveaway ends without winners
 - Giveaways and their entries are deleted 30 days after the end, or 30 days after the bot leaves the server
 
-Hosts are members with Manage Server and members with a host role (`/giveaway-settings host-role`). A host can post in every channel where the bot can post. `/giveaway-settings dm-winners` also sends winners a DM.
+Hosts are members with Manage Server and members with a host role (`/giveaway-settings host-role`). A host can post in every channel where the bot can post. `/giveaway-settings dm-winners` also sends winners a DM, and `/giveaway-settings status` shows both settings.
 
 The same can be done in the web panel by members with Manage Server.
 
@@ -259,7 +259,7 @@ An automated moderation logging system that tracks message activities in Discord
 #### Giveaways
 
 - `/giveaway` - Run giveaways and pick random winners (start, end, cancel, reroll, list). Only for hosts
-- `/giveaway-settings` - Choose who can run giveaways and how winners are told (host-role, dm-winners)
+- `/giveaway-settings` - Choose who can run giveaways and how winners are told (status, host-role, dm-winners)
 
 #### Command access
 

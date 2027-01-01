@@ -1,4 +1,9 @@
-const { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js')
+const {
+  EmbedBuilder,
+  InteractionContextType,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+} = require('discord.js')
 const logger = require('../../logger')
 const { UNAVAILABLE } = require('../../utils/giveaway')
 const { getGiveawayAsync, updateGiveawayAsync } = require('../../utils/guildSettings')
@@ -7,6 +12,22 @@ const { runCommand } = require('../../utils/runCommand')
 const MAX_HOST_ROLES = 25
 
 const subcommands = {
+  async status({ guild }) {
+    const { hostRoleIds, dmWinners } = await getGiveawayAsync(guild.id)
+    const roles = hostRoleIds.map(
+      (id) => `<@&${id}>${guild.roles.cache.has(id) ? '' : ' (was deleted)'}`
+    )
+    const embed = new EmbedBuilder()
+      .setTitle('Giveaway settings')
+      .setColor(0x5865f2)
+      .setDescription('Members with Manage Server can always run giveaways.')
+      .addFields(
+        { name: 'Host roles', value: roles.join(', ') || 'None' },
+        { name: 'DM to winners', value: dmWinners ? 'On' : 'Off' }
+      )
+    return { embeds: [embed] }
+  },
+
   async 'host-role'({ guild, options }) {
     const role = options.getRole('role')
     if (options.getString('action') === 'remove') {
@@ -37,6 +58,9 @@ module.exports = {
     .setContexts(InteractionContextType.Guild)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((subcommand) =>
+      subcommand.setName('status').setDescription('Show every giveaway setting')
+    )
+    .addSubcommand((subcommand) =>
       subcommand
         .setName('host-role')
         .setDescription('Let members with a role run giveaways, or stop that')
@@ -63,10 +87,17 @@ module.exports = {
   async execute(interaction) {
     const { guild, options, user } = interaction
     const subcommand = options.getSubcommand()
-    logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Giveaway settings changed')
+    logger.info(
+      { guildId: guild.id, subcommand, userId: user.id },
+      'Giveaway settings command used'
+    )
     await runCommand(
       interaction,
-      async (reply) => reply(await subcommands[subcommand](interaction)),
+      async (reply) => {
+        const answer = await subcommands[subcommand](interaction)
+        if (typeof answer === 'string') await reply(answer)
+        else await interaction.editReply(answer)
+      },
       { unavailable: UNAVAILABLE }
     )
   },
