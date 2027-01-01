@@ -167,6 +167,7 @@ const addGuild = (id, permissions = POSTING) =>
     members: [memberData(BOT), memberData(OWNER), memberData(ADMIN)],
   })
 
+const discordIsDown = () => Object.assign(new Error('Service Unavailable'), { status: 503 })
 const discordError = (code, message = 'Discord said no') =>
   Object.assign(new Error(message), { code: RESTJSONErrorCodes[code] })
 
@@ -862,6 +863,47 @@ test(
   }
 )
 
+test(
+  'a post whose answer was lost is not sent again after Discord forgot its nonce',
+  { skip },
+  async () => {
+    await follow('@chess', { platform: 'youtube' })
+    await turnOn()
+    await check('youtube')
+    goLive(YOUTUBE_ID, {}, 'youtube')
+    const { post } = client.rest
+    client.rest.post = async (...args) => {
+      await post(...args)
+      client.rest.post = (route) => assert.fail(`sent again: ${route}`)
+      throw new DOMException('The operation timed out', 'TimeoutError')
+    }
+    await check('youtube')
+    minutes(5)
+    await check('youtube')
+    assert.equal(sent.length, 1)
+    assert.equal(warnings.length, 1)
+  }
+)
+
+test('a post is found again if its message could not be stored', { skip }, async (t) => {
+  await followNinja()
+  goLive()
+  t.mock.method(
+    LivePost,
+    'updateOne',
+    async () => {
+      throw new Error('MongoDB is down')
+    },
+    { times: 1 }
+  )
+  await check()
+  assert.equal(sent.length, 1)
+  minutes(1)
+  await check()
+  assert.equal(sent.length, 1)
+  assert.equal((await LivePost.findOne()).messageId, sent[0].id)
+})
+
 test('an old post that was never confirmed is not sent again', { skip }, async () => {
   await followNinja()
   goLive()
@@ -1063,7 +1105,7 @@ test('a post that Discord could not take is tried again', { skip }, async () => 
   await follow('ninja', {}, OTHER_GUILD)
   await followNinja()
   goLive()
-  sendErrors = [new Error('Discord is down')]
+  sendErrors = [discordIsDown()]
   await check()
   // The other server is not affected
   assert.equal(sent.length, 1)
@@ -1808,7 +1850,7 @@ test('a failed youtube post is tried again at the next check', { skip }, async (
   await follow('@chess', { platform: 'youtube' })
   await check('youtube')
   goLive(YOUTUBE_ID, {}, 'youtube')
-  sendErrors = [new Error('Discord is down')]
+  sendErrors = [discordIsDown()]
   await check('youtube')
   minutes(5)
   await check('youtube')
