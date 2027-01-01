@@ -33,7 +33,7 @@ fs.writeFileSync = (path, data, ...rest) => {
 }
 
 const mongoose = require('mongoose')
-const { connectToDatabase } = require('../utils/database')
+const { connectToDatabase, getSlowQueries } = require('../utils/database')
 const { getBirthdayAsync, updateBirthdayAsync } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const birthdays = require('../utils/birthday')
@@ -166,7 +166,7 @@ function answerRequests() {
   }
   client.rest.put = async (route) => {
     const [id, , roleId] = parts(route)
-    discordRoles.set(id, [...rolesFrom(id), roleId])
+    discordRoles.set(id, [...new Set([...rolesFrom(id), roleId])])
   }
   client.rest.delete = async (route) => {
     if (route.startsWith('/webhooks')) return
@@ -651,6 +651,37 @@ test('a role that can not be removed is tried again until it is gone', { skip },
   assert.equal(await ScheduledJob.countDocuments({ type: 'birthday-role-removal' }), 0)
   assert.ok(!warnings.join().includes(USER))
   assert.deepEqual(errors, [])
+})
+
+test('a birthday corrected to the next day keeps the role for 24 hours', { skip }, async () => {
+  await turnOn({ roleId: BIRTHDAY_ROLE })
+  await born(USER, 6, 15)
+  await checkAt('2027-06-15T13:00:30Z')
+  await Birthday.updateOne({ userId: USER }, { day: 16 })
+  // The first removal is due 30 seconds after the second post
+  await checkAt('2027-06-16T13:00:00Z')
+  await checkAt('2027-06-16T13:01:00Z')
+  await checkAt('2027-06-17T12:59:00Z')
+  assert.deepEqual([posts.length, rolesOf()], [2, [BIRTHDAY_ROLE]])
+  await checkAt('2027-06-17T13:01:00Z')
+  assert.deepEqual(rolesOf(), [])
+})
+
+test('the slow query list leaves out everything that shows a birthday', { skip }, async (t) => {
+  const { db } = mongoose.connection
+  t.after(() => db.command({ profile: 0 }))
+  const names = ['birthdays', 'scheduledjobs', 'savedmemberroles', 'guildsettings']
+  for (const name of names) {
+    await db.collection(name).insertOne({ guildId: 'slow', userId: 'slow', type: 'slow' })
+  }
+  await db.command({ profile: 1, slowms: 100 })
+  await Promise.all(
+    names.map((name) =>
+      db.collection(name).findOne({ $where: 'this.guildId !== "slow" || sleep(150) || true' })
+    )
+  )
+  const found = await getSlowQueries()
+  assert.deepEqual([...new Set(found.map(({ ns }) => ns.split('.')[1]))], ['guildsettings'])
 })
 
 test('a role that autorole saved for a member who left is not given back', { skip }, async () => {

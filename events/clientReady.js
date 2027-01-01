@@ -1,6 +1,11 @@
 const { Events } = require('discord.js')
 const logger = require('../logger')
-const { connectToDatabase, setProfilingLevel, getSlowQueries } = require('../utils/database')
+const {
+  connectToDatabase,
+  setProfilingLevel,
+  getSlowQueries,
+  UNLOGGED_COLLECTIONS,
+} = require('../utils/database')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const { startCatchingUp } = require('../utils/catchUp')
 const { startScheduler } = require('../utils/scheduler')
@@ -38,7 +43,7 @@ module.exports = {
         // Enable mongoose debug logging for query monitoring
         const mongoose = require('mongoose')
         mongoose.set('debug', (collection, method, query, doc, options) => {
-          if (collection === 'birthdays') return // Members' birthdays must not be logged
+          if (UNLOGGED_COLLECTIONS.includes(collection)) return
           const start = Date.now()
 
           // Log slow queries (>100ms) for performance monitoring

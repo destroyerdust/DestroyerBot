@@ -306,8 +306,16 @@ async function giveBirthdayRole(guild, roleId, members) {
   }
 
   for (const member of members) {
-    if (member.pending || member.roles.cache.has(roleId)) continue
+    if (member.pending) continue
     try {
+      // Set if the bot gave the role itself, for a birthday that was corrected to a later day
+      const planned = await findJobs({
+        type: ROLE_REMOVAL_JOB_TYPE,
+        guildId: guild.id,
+        'data.userId': member.id,
+        'data.roleId': roleId,
+      })
+      if (member.roles.cache.has(roleId) && planned.length === 0) continue
       // Stored first and kept after an error, because Discord can give the role and still fail to answer
       await scheduleJob({
         type: ROLE_REMOVAL_JOB_TYPE,
@@ -315,6 +323,7 @@ async function giveBirthdayRole(guild, roleId, members) {
         runAt: new Date(Date.now() + ROLE_DURATION_MS),
         data: { userId: member.id, roleId },
       })
+      await cancelJobs({ _id: { $in: planned.map(({ _id }) => _id) } })
       await member.roles.add(roleId, 'Birthday')
     } catch (error) {
       logger.warn({ guildId: guild.id, roleId, error: error.message }, 'Birthday role failed')
