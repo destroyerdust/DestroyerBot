@@ -106,7 +106,7 @@ Members earn XP by chatting, gain levels and roles, and see where they stand. It
 - Members who leave are hidden, and get their XP and reward roles back when they return
 - XP is deleted 30 days after the bot leaves a server
 
-A new reward or reward mode applies to each member at their next level-up, return, `/xp` change or XP change on the website. After a change on the website, the bot updates the member's roles within about 30 seconds.
+A new reward or reward mode applies to each member at their next level-up, return, `/xp` change or XP change on the website. After a change on the website, the bot updates the member's roles within a few seconds.
 
 The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
 

@@ -327,8 +327,8 @@ Optional (feature-specific):
 
 - `utils/scheduler.js` runs work that must survive a restart. Jobs are stored in MongoDB (`models/ScheduledJob.js`)
 - A feature calls `registerJobHandler(type, handler)` once and `scheduleJob({ type, guildId, runAt, data })` for each job. `cancelJobs(filter)` deletes jobs
-- Due jobs are checked at startup and every 30 seconds. One atomic update claims a job, so two checks never run it at the same time
-- A failing job is retried 3 times, then marked `failed` and logged
+- Due jobs are checked at startup and every 5 seconds. One atomic update claims a job, so two checks never run it at the same time
+- A failing job is retried 3 times, 30 seconds apart, then marked `failed` and logged
 - A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
 - Nothing runs while MongoDB is down. Due jobs run once it is back
 - Jobs of a server that Discord marks as unavailable wait until it is back, without using up retries
