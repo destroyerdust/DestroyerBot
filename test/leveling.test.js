@@ -1082,6 +1082,21 @@ test('the startup check corrects who is in the server, 100 at a time', { skip },
   assert.deepEqual(rolesOf(ids[0]), [], 'never left')
 })
 
+test('a server whose cleanup fails does not stop the startup check', { skip }, async (t) => {
+  await turnOn()
+  inDiscord.add(USER)
+  await MemberLevel.insertMany([
+    { guildId: 'left', userId: USER, xp: 100 },
+    { guildId: GUILD, userId: USER, xp: 100, inGuild: false },
+  ])
+  t.mock.method(ScheduledJob, 'create', async () => {
+    throw new Error('MongoDB is busy')
+  })
+  await catchUp(client)
+  assert.equal(await inGuild(), true)
+  assert.equal(warnings.length, 1)
+})
+
 test('a member who returns during the startup check is shown', { skip }, async () => {
   await turnOn()
   await giveXp(100)
