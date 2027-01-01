@@ -46,11 +46,21 @@ const BIRTHDAY_DEFAULTS = {
   showAge: true,
 }
 const GIVEAWAY_DEFAULTS = { hostRoleIds: [], dmWinners: false }
+const LIVE_DEFAULTS = {
+  enabled: false,
+  channelId: null,
+  message: '{streamer} is live on {platform}!',
+  roleId: null,
+  onEnd: 'edit',
+  streamers: [],
+}
+const MAX_STREAMERS = 25
 // Sections that are never read from the backup, because their features need MongoDB anyway
 const SECTION_DEFAULTS = {
   leveling: LEVELING_DEFAULTS,
   birthday: BIRTHDAY_DEFAULTS,
   giveaway: GIVEAWAY_DEFAULTS,
+  live: LIVE_DEFAULTS,
 }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
@@ -2183,20 +2193,32 @@ async function getSectionAsync(guildId, section) {
  * @param {Object} [options]
  * @param {(settings: Object) => void} [options.onSaved] - Runs before the next read or change of the section
  * @param {string} [options.operator] - How MongoDB applies the changes, such as `$addToSet` for a list
+ * @param {Object} [options.filter] - Only change settings that match this
+ * @returns {Promise<boolean>} Whether the settings matched the filter
  */
-async function updateSectionAsync(guildId, section, changes, { onSaved, operator = '$set' } = {}) {
+async function updateSectionAsync(
+  guildId,
+  section,
+  changes,
+  { onSaved, operator = '$set', filter } = {}
+) {
   if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
   const update = Object.entries(changes).map(([key, value]) => [`${section}.${key}`, value])
-  await runInOrder(`${section} settings ${guildId}`, async () => {
+  const isSaved = await runInOrder(`${section} settings ${guildId}`, async () => {
     const stored = await GuildSettings.findOneAndUpdate(
-      { guildId },
+      { guildId, ...filter },
       { [operator]: Object.fromEntries(update) },
-      { upsert: true, runValidators: true, returnDocument: 'after' }
+      { upsert: !filter, runValidators: true, returnDocument: 'after' }
     )
+    if (!stored) return false
     const settings = readSectionAndSyncBackup(guildId, section, stored)
     onSaved?.(settings)
+    return true
   })
-  logger.info({ guildId, section, operator, changes }, 'Guild settings updated (MongoDB + JSON)')
+  if (isSaved) {
+    logger.info({ guildId, section, operator, changes }, 'Guild settings updated (MongoDB + JSON)')
+  }
+  return isSaved
 }
 
 /**
@@ -2274,6 +2296,76 @@ const getGiveawayAsync = (guildId) => getSectionAsync(guildId, 'giveaway')
 const updateGiveawayAsync = (guildId, changes, operator) =>
   updateSectionAsync(guildId, 'giveaway', changes, { operator })
 
+/**
+ * Get the live alert settings for a guild from MongoDB, never from the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Live alert settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+const getLiveAsync = (guildId) => getSectionAsync(guildId, 'live')
+
+/**
+ * Change some live alert settings for a guild (async, saves to MongoDB, then to JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The live alert settings to change, except the streamers
+ * @throws If MongoDB can't be written
+ */
+const updateLiveAsync = (guildId, changes) => updateSectionAsync(guildId, 'live', changes)
+
+/**
+ * Follow a streamer. One atomic update, so a change made at the same moment is not lost
+ * @param {string} guildId - Guild ID
+ * @param {Object} streamer - An entry of `streamers`
+ * @param {string[]} names - Every name of this streamer, including old ones
+ * @returns {Promise<boolean>} False if the server already follows them or has no room left
+ * @throws If MongoDB can't be written
+ */
+async function addStreamerAsync(guildId, streamer, names) {
+  await GuildSettings.updateOne({ guildId }, { $setOnInsert: { guildId } }, { upsert: true })
+  const isSame = { platform: streamer.platform, name: { $in: names } }
+  const filter = {
+    'live.streamers': { $not: { $elemMatch: isSame } },
+    [`live.streamers.${MAX_STREAMERS - 1}`]: { $exists: false },
+  }
+  return updateSectionAsync(guildId, 'live', { streamers: streamer }, { operator: '$push', filter })
+}
+
+/**
+ * Change some settings of one streamer
+ * @param {string} guildId - Guild ID
+ * @param {{platform: string, name: string}} streamer
+ * @param {Object} changes
+ * @returns {Promise<boolean>} False if the server doesn't follow them
+ * @throws If MongoDB can't be written
+ */
+function updateStreamerAsync(guildId, { platform, name }, changes) {
+  const update = Object.entries(changes).map(([key, value]) => [`streamers.$.${key}`, value])
+  const filter = { 'live.streamers': { $elemMatch: { platform, name } } }
+  return updateSectionAsync(guildId, 'live', Object.fromEntries(update), { filter })
+}
+
+/**
+ * Stop following a streamer
+ * @param {string} guildId - Guild ID
+ * @param {{platform: string, name: string}} streamer
+ * @throws If MongoDB can't be written
+ */
+const removeStreamerAsync = (guildId, { platform, name }) =>
+  updateSectionAsync(guildId, 'live', { streamers: { platform, name } }, { operator: '$pull' })
+
+/**
+ * Delete the live alert settings of a guild from MongoDB and from the backup
+ * @param {string} guildId - Guild ID
+ */
+async function deleteLiveAsync(guildId) {
+  await runInOrder(`live settings ${guildId}`, async () => {
+    await GuildSettings.updateOne({ guildId }, { $unset: { live: 1 } })
+    const settings = loadSettings()
+    delete settings[guildId]?.live
+    saveSettings(settings)
+  })
+}
+
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
   loadSettings,
@@ -2338,6 +2430,12 @@ module.exports = {
   updateBirthdayAsync,
   getGiveawayAsync,
   updateGiveawayAsync,
+  getLiveAsync,
+  updateLiveAsync,
+  addStreamerAsync,
+  updateStreamerAsync,
+  removeStreamerAsync,
+  deleteLiveAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,
@@ -2348,4 +2446,5 @@ module.exports = {
 
   // Constants
   DEFAULT_RESTRICTED_COMMANDS,
+  MAX_STREAMERS,
 }

@@ -82,6 +82,7 @@ async function migrateSettings() {
           leveling: settings.leveling,
           birthday: settings.birthday,
           giveaway: settings.giveaway,
+          live: settings.live,
         })
 
         await guildSettings.save()

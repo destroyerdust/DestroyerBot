@@ -104,6 +104,33 @@ const giveawaySettingsSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const liveSettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    channelId: { type: String, default: null },
+    message: { type: String, default: '{streamer} is live on {platform}!', maxlength: 1000 },
+    roleId: { type: String, default: null },
+    onEnd: { type: String, enum: ['edit', 'delete'], default: 'edit' },
+    streamers: {
+      type: [
+        new mongoose.Schema(
+          {
+            platform: { type: String, required: true },
+            name: { type: String, required: true },
+            // Null means that the setting of the server counts
+            channelId: { type: String, default: null },
+            message: { type: String, default: null, maxlength: 1000 },
+            roleId: { type: String, default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -126,6 +153,7 @@ const guildSettingsSchema = new mongoose.Schema(
     leveling: levelingSettingsSchema,
     birthday: birthdaySettingsSchema,
     giveaway: giveawaySettingsSchema,
+    live: liveSettingsSchema,
     // The last day whose birthdays were posted, as YYYY-MM-DD in the server's timezone
     lastBirthdayPost: { type: String, default: null },
   },
