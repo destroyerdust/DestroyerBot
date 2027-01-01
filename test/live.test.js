@@ -287,7 +287,8 @@ const API = {
     }),
   'youtube/v3/playlistItems': (query) => {
     const stream = streams.youtube[query.get('playlistId').replace('UU', 'UC')]
-    return json({ items: stream ? [{ contentDetails: { videoId: stream.id } }] : [] })
+    const isListed = stream && !stream.hasNewerUploads
+    return json({ items: isListed ? [{ contentDetails: { videoId: stream.id } }] : [] })
   },
   'youtube/v3/videos': (query) =>
     json({
@@ -302,7 +303,10 @@ const API = {
             thumbnails: {},
           },
           contentDetails: stream.isPremiere ? {} : { duration: 'P0D' },
-          liveStreamingDetails: { actualStartTime: iso(stream.startedAt) },
+          liveStreamingDetails: {
+            scheduledStartTime: iso(stream.startedAt),
+            ...(stream.broadcast !== 'upcoming' && { actualStartTime: iso(stream.startedAt) }),
+          },
         })),
     }),
 }
@@ -566,6 +570,20 @@ test('a youtube Premiere or a scheduled stream is not posted', { skip }, async (
   await pass(5, 'youtube')
   assert.equal(sent.length, 0)
   Object.assign(stream, { isPremiere: false, startedAt: Date.now() })
+  await pass(5, 'youtube')
+  assert.equal(sent.length, 1)
+})
+
+test('a scheduled youtube stream is posted although newer uploads hide it', { skip }, async () => {
+  await turnOn()
+  await follow('@chess', { platform: 'youtube' })
+  await check('youtube')
+  const stream = goLive(YOUTUBE_ID, { broadcast: 'upcoming' }, 'youtube')
+  await pass(5, 'youtube')
+  stream.hasNewerUploads = true
+  await pass(10, 'youtube')
+  assert.equal(sent.length, 0)
+  Object.assign(stream, { broadcast: 'live', startedAt: Date.now() })
   await pass(5, 'youtube')
   assert.equal(sent.length, 1)
 })

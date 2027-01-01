@@ -48,6 +48,21 @@ const isLive = ({ snippet, contentDetails, liveStreamingDetails }) =>
   contentDetails.duration &&
   liveStreamingDetails?.actualStartTime
 
+// The next scheduled stream of each channel
+// shortcut: forgotten when the bot restarts. Store it on LiveChannel if streams are still missed
+const scheduledIds = new Map()
+
+/** Remember the scheduled stream that starts first. One per channel, because requests are limited */
+function rememberScheduled(channels, videos) {
+  for (const { platformId } of channels) scheduledIds.delete(platformId)
+  const getStart = ({ liveStreamingDetails }) =>
+    Date.parse(liveStreamingDetails?.scheduledStartTime)
+  const scheduled = videos
+    .filter(({ snippet }) => snippet.liveBroadcastContent === 'upcoming')
+    .sort((a, b) => getStart(b) - getStart(a))
+  for (const { id, snippet } of scheduled) scheduledIds.set(snippet.channelId, id)
+}
+
 module.exports = {
   label,
   checkEveryMs: 5 * 60 * 1000,
@@ -74,15 +89,18 @@ module.exports = {
   },
 
   async check(channels) {
-    // Newer uploads can push the stream that is live out of the newest ones
+    // Newer uploads can push a live or scheduled stream out of the newest ones
     const knownIds = channels.map(({ currentStreamId }) => currentStreamId).filter(Boolean)
-    const videoIds = new Set(knownIds)
+    const scheduled = channels.map(({ platformId }) => scheduledIds.get(platformId)).filter(Boolean)
+    const videoIds = new Set([...knownIds, ...scheduled])
     for (const { platformId } of channels) {
       for (const id of await getNewestVideoIds(platformId)) videoIds.add(id)
     }
     const videos = await askInBatches([...videoIds], MAX_IDS, (batch) =>
       ask('videos', { part: 'snippet,contentDetails,liveStreamingDetails', id: batch.join(',') })
     )
+
+    rememberScheduled(channels, videos)
 
     const live = new Map()
     for (const video of videos.filter(isLive)) {
