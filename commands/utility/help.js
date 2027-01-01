@@ -34,6 +34,7 @@ const COMMAND_GROUPS = [
       { name: 'Leveling', commands: ['rank', 'leaderboard', 'leveling', 'xp'] },
       { name: 'Birthdays', commands: ['birthday', 'birthday-admin'] },
       { name: 'Giveaways', commands: ['giveaway', 'giveaway-settings'] },
+      { name: 'Live alerts', commands: ['live'] },
       { name: 'Command access', commands: ['permission', 'togglecommand'] },
     ],
   },

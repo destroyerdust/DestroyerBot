@@ -9,6 +9,7 @@ module.exports = {
     const birthday = require('../utils/birthday')
     const giveaway = require('../utils/giveaway')
     const leveling = require('../utils/leveling')
+    const live = require('../utils/live')
     const roleMenu = require('../utils/roleMenu')
     logger.info(`Left guild: ${guild.name} (${guild.id})`)
 
@@ -54,6 +55,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error cancelling the giveaways of a server'
+      )
+    }
+
+    try {
+      await live.handleGuildRemoved(guild.id)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error planning the live alert cleanup of a server'
       )
     }
   },

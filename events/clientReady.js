@@ -10,6 +10,7 @@ const { runMigration } = require('../utils/migrateToMongoDB')
 const { startCatchingUp } = require('../utils/catchUp')
 const { startScheduler } = require('../utils/scheduler')
 const { startPlanningPosts } = require('../utils/birthday')
+const { startChecking } = require('../utils/live')
 
 module.exports = {
   name: Events.ClientReady,
@@ -106,6 +107,7 @@ module.exports = {
     // Not in the block above, because the scheduler keeps trying to reach MongoDB
     startScheduler(client)
     startPlanningPosts(client)
+    startChecking(client)
     await startCatchingUp(client)
   },
 }
