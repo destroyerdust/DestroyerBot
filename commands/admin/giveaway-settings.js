@@ -1,9 +1,9 @@
 const { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js')
 const logger = require('../../logger')
+const { UNAVAILABLE } = require('../../utils/giveaway')
 const { getGiveawayAsync, updateGiveawayAsync } = require('../../utils/guildSettings')
 const { runCommand } = require('../../utils/runCommand')
 
-const UNAVAILABLE = 'Giveaways are unavailable right now. Try again later.'
 const MAX_HOST_ROLES = 25
 
 const subcommands = {

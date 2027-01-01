@@ -351,6 +351,7 @@ module.exports = {
   dropDeletedRoles,
   handleClick,
   canPostIn,
+  wasDeleted,
   deletePost,
   publish,
   syncPost,

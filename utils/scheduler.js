@@ -117,6 +117,7 @@ function startScheduler(client) {
 }
 
 module.exports = {
+  MAX_RUNS,
   registerJobHandler,
   scheduleJob,
   cancelJobs,

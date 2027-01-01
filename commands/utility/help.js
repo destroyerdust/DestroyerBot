@@ -33,7 +33,7 @@ const COMMAND_GROUPS = [
       { name: 'Logs and welcome', commands: ['log', 'welcome', 'autorole', 'rolemenu'] },
       { name: 'Leveling', commands: ['rank', 'leaderboard', 'leveling', 'xp'] },
       { name: 'Birthdays', commands: ['birthday', 'birthday-admin'] },
-      { name: 'Giveaways', commands: ['giveaway-settings'] },
+      { name: 'Giveaways', commands: ['giveaway', 'giveaway-settings'] },
       { name: 'Command access', commands: ['permission', 'togglecommand'] },
     ],
   },
