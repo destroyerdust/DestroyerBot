@@ -866,6 +866,17 @@ test('a click while the giveaway is being ended leaves no entry', { skip }, asyn
   assert.equal(await GiveawayEntry.countDocuments(), 0)
 })
 
+test('a click that is stored after the end time leaves no entry', { skip }, async (t) => {
+  const giveaway = await start()
+  const { create } = GiveawayEntry
+  t.mock.method(GiveawayEntry, 'create', async (...args) => {
+    at(NOW + DAY + 1)
+    return create.apply(GiveawayEntry, args)
+  })
+  assert.equal(await enter(giveaway), ENDED)
+  assert.equal(await GiveawayEntry.countDocuments(), 0)
+})
+
 test('nobody enters while the winners of an early end are drawn', { skip }, async () => {
   const giveaway = await startWithEntries({ winners: 2 }, [USER])
   const endIt = () => say('giveaway end', { giveaway: giveaway.id })
