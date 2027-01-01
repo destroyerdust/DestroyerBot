@@ -11,4 +11,5 @@
  */
 module.exports = {
   twitch: require('./twitch'),
+  kick: require('./kick'),
 }

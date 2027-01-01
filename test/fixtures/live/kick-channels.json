@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "active_gifted_subscribers_count": 30,
+      "active_subscribers_count": 150,
+      "banner_picture": "https://kick.com/img/default-banner-pictures/default2.jpeg",
+      "broadcaster_user_id": 123,
+      "canceled_subscribers_count": 25,
+      "category": {
+        "id": 15,
+        "name": "Just Chatting",
+        "thumbnail": "https://files.kick.com/images/subcategories/15/banner.jpg"
+      },
+      "channel_description": "Channel description",
+      "slug": "john-doe",
+      "stream": {
+        "is_live": true,
+        "is_mature": false,
+        "key": "stream-key",
+        "language": "en",
+        "start_time": "2027-06-15T11:55:00Z",
+        "thumbnail": "https://images.kick.com/video_thumbnails/abc/def/720.webp",
+        "url": "rtmps://push.kick.test/stream-key",
+        "viewer_count": 67
+      },
+      "stream_title": "My first stream"
+    }
+  ],
+  "message": "OK"
+}

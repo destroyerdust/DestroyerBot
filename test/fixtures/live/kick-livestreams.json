@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "broadcaster_user": {
+        "id": 123,
+        "profile_picture": "https://files.kick.com/images/user/123/profile_image/default.webp",
+        "username": "john_doe"
+      },
+      "category": {
+        "id": 15,
+        "name": "Just Chatting",
+        "thumbnail": "https://files.kick.com/images/subcategories/15/banner.jpg"
+      },
+      "channel": { "slug": "john-doe" },
+      "has_mature_content": false,
+      "id": "123e4567-e89b-12d3-a456-426614174000",
+      "language_code": "en",
+      "started_at": "2027-06-15T11:55:00Z",
+      "tags": ["tag1"],
+      "thumbnail": "https://images.kick.com/video_thumbnails/abc/def/720.webp",
+      "title": "My first stream",
+      "viewer_count": 67
+    }
+  ],
+  "message": "OK"
+}

@@ -5,6 +5,8 @@ const SECRETS = ['twitch-secret', 'kick-secret', 'youtube-key', 'token-1', 'toke
 const KEYS = {
   TWITCH_CLIENT_ID: 'twitch-id',
   TWITCH_CLIENT_SECRET: 'twitch-secret',
+  KICK_CLIENT_ID: 'kick-id',
+  KICK_CLIENT_SECRET: 'kick-secret',
 }
 const fixture = (name) => structuredClone(require(`./fixtures/live/${name}.json`))
 const ids = (count) => Array.from({ length: count }, (_, i) => ({ platformId: String(i + 1) }))
@@ -33,6 +35,10 @@ beforeEach(() => {
   answers = {
     'id.twitch.tv/oauth2/token': () =>
       json({ access_token: `token-${++tokens}`, expires_in: 3600, token_type: 'bearer' }),
+    'id.kick.com/oauth/token': () =>
+      json({ access_token: `token-${++tokens}`, expires_in: 3600, token_type: 'Bearer' }),
+    'public/v1/channels': () => json(fixture('kick-channels')),
+    'public/v1/users/livestreams': () => json(fixture('kick-livestreams')),
     'helix/users': () => json(fixture('twitch-users')),
     'helix/streams': () => json(fixture('twitch-streams')),
   }
@@ -180,4 +186,56 @@ test('no failure carries a key, a token, a link or an answer', async () => {
     answers[part] = original
     if (!original) delete answers[part]
   }
+})
+
+test('kick is set up only with both keys', () => {
+  assert.equal(platforms.kick.isSetUp(), true)
+  delete process.env.KICK_CLIENT_ID
+  assert.equal(platforms.kick.isSetUp(), false)
+})
+
+test('kick looks up a streamer with an app token', async () => {
+  assert.deepEqual(await platforms.kick.lookUp('john-doe'), { platformId: '123', name: 'john-doe' })
+  const [token, channels] = requests
+  assert.equal(token.url, 'https://id.kick.com/oauth/token')
+  assert.equal(new URLSearchParams(String(token.body)).get('client_id'), 'kick-id')
+  assert.equal(channels.url, 'https://api.kick.com/public/v1/channels?slug=john-doe')
+  assert.equal(channels.headers.Authorization, 'Bearer token-1')
+  answers['public/v1/channels'] = () => json({ data: [], message: 'OK' })
+  assert.equal(await platforms.kick.lookUp('nobody'), null)
+})
+
+test('kick finds the live streams of many streamers, 100 per request', async () => {
+  const live = await platforms.kick.check(ids(150))
+  const sent = requestsTo('users/livestreams')
+  assert.deepEqual(
+    sent.map(({ url }) => new URL(url).searchParams.getAll('user_id').length),
+    [100, 50]
+  )
+  assert.deepEqual(
+    [...live],
+    [
+      [
+        '123',
+        {
+          streamId: '123e4567-e89b-12d3-a456-426614174000',
+          title: 'My first stream',
+          game: 'Just Chatting',
+          imageUrl: 'https://images.kick.com/video_thumbnails/abc/def/720.webp',
+          startedAt: new Date('2027-06-15T11:55:00Z'),
+        },
+      ],
+    ]
+  )
+})
+
+test('kick gives the current names, 50 per request', async () => {
+  const names = await platforms.kick.refresh(ids(60).map(({ platformId }) => platformId))
+  const sent = requestsTo('public/v1/channels')
+  assert.deepEqual(
+    sent.map(({ url }) => new URL(url).searchParams.getAll('broadcaster_user_id').length),
+    [50, 10]
+  )
+  assert.deepEqual([...names], [['123', 'john-doe']])
+  assert.equal(platforms.kick.getUrl({ name: 'john-doe' }), 'https://kick.com/john-doe')
 })
