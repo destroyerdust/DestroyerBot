@@ -36,12 +36,16 @@ function renderEmbed({ author, title, description, fields, footer }) {
   return `<blockquote>${lines.filter(Boolean).map(escapeHtml).join('\n')}</blockquote>`
 }
 
-const renderContent = ({ cleanContent, attachments, embeds, stickers }) => [
-  cleanContent && `<p>${escapeHtml(cleanContent)}</p>`,
-  ...embeds.map(renderEmbed),
-  ...attachments.map(renderAttachment),
-  ...stickers.map(({ name }) => `<p>Sticker: ${escapeHtml(name)}</p>`),
-]
+function renderContent({ attachments, cleanContent, content, embeds, stickers }) {
+  // discord.js can't clean a message that was forwarded from a channel the bot doesn't see
+  const text = cleanContent ?? content
+  return [
+    text && `<p>${escapeHtml(text)}</p>`,
+    ...embeds.map(renderEmbed),
+    ...attachments.map(renderAttachment),
+    ...stickers.map(({ name }) => `<p>Sticker: ${escapeHtml(name)}</p>`),
+  ]
+}
 
 function renderMessage(message) {
   const { author, createdAt, editedAt, member, messageSnapshots, system, type, url } = message

@@ -1639,6 +1639,23 @@ test('a ticket stays open if its transcript cannot be posted', { skip }, async (
   assert.equal(await close(), 'Ticket closed.')
 })
 
+test(
+  'a transcript keeps text that was forwarded from a place the bot cannot see',
+  { skip },
+  async () => {
+    await setUp({ transcriptChannelId: ARCHIVE })
+    const ticket = await openTicket()
+    const original = { type: 0, content: 'You <b>lost</b>', attachments: [], embeds: [] }
+    await write(ticket, USER, '', {
+      message_reference: { type: 1, channel_id: id(9998), message_id: id(9999) },
+      message_snapshots: [{ message: { ...original, timestamp: new Date().toISOString() } }],
+    })
+    await inTicket(ticket, 'close', HELPER)
+    const [[, html]] = filesOf(transcripts()[0])
+    assert.match(html, /Forwarded:<\/p>\s*<p>You &lt;b&gt;lost&lt;\/b&gt;/)
+  }
+)
+
 test('two people who close at once post one transcript', { skip }, async () => {
   await setUp({ transcriptChannelId: ARCHIVE })
   const ticket = await openTicket()
