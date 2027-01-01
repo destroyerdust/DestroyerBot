@@ -55,12 +55,26 @@ const LIVE_DEFAULTS = {
   streamers: [],
 }
 const MAX_STREAMERS = 25
+const TICKETS_DEFAULTS = {
+  types: [],
+  panelChannelId: null,
+  panelTitle: 'Need help?',
+  panelDescription: 'Open a private ticket with our staff.',
+  transcriptChannelId: null,
+  maxOpenPerMember: 1,
+  autoCloseDays: 7,
+  nextNumber: 1,
+  panelMessageId: null,
+  panelPostedChannelId: null,
+  panelProblem: null,
+}
 // Sections that are never read from the backup, because their features need MongoDB anyway
 const SECTION_DEFAULTS = {
   leveling: LEVELING_DEFAULTS,
   birthday: BIRTHDAY_DEFAULTS,
   giveaway: GIVEAWAY_DEFAULTS,
   live: LIVE_DEFAULTS,
+  tickets: TICKETS_DEFAULTS,
 }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
@@ -2366,6 +2380,41 @@ async function deleteLiveAsync(guildId) {
   })
 }
 
+/**
+ * Get the ticket settings for a guild from MongoDB, never from the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Ticket settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+const getTicketsAsync = (guildId) => getSectionAsync(guildId, 'tickets')
+
+/**
+ * Change some ticket settings for a guild (async, saves to MongoDB, then to JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The ticket settings to change
+ * @param {string} [operator] - `$push`, `$addToSet` or `$pull` to change one entry of a list
+ * @throws If MongoDB can't be written
+ */
+const updateTicketsAsync = (guildId, changes, operator) =>
+  updateSectionAsync(guildId, 'tickets', changes, { operator })
+
+/**
+ * Change one ticket type without touching the others, which the web panel can change at the same
+ * moment. Does nothing if the type was removed
+ * @param {string} guildId - Guild ID
+ * @param {string} typeId - The ID of the type
+ * @param {Object} changes - The fields of the type to change
+ * @param {string} [operator] - `$addToSet` or `$pull` to change one entry of a list
+ * @throws If MongoDB can't be written
+ */
+const updateTicketTypeAsync = (guildId, typeId, changes, operator) =>
+  updateSectionAsync(
+    guildId,
+    'tickets',
+    Object.fromEntries(Object.entries(changes).map(([key, value]) => [`types.$.${key}`, value])),
+    { operator, filter: { 'tickets.types.id': typeId } }
+  )
+
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
   loadSettings,
@@ -2436,6 +2485,9 @@ module.exports = {
   updateStreamerAsync,
   removeStreamerAsync,
   deleteLiveAsync,
+  getTicketsAsync,
+  updateTicketsAsync,
+  updateTicketTypeAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,

@@ -226,8 +226,8 @@ async function setProfilingLevel(level = 1) {
 }
 
 // Slow queries are logged, and these show whose birthday it is. The birthday role's removal job and
-// its update of the saved roles name the member
-const UNLOGGED_COLLECTIONS = ['birthdays', 'scheduledjobs', 'savedmemberroles']
+// its update of the saved roles name the member. Tickets can be private reports
+const UNLOGGED_COLLECTIONS = ['birthdays', 'scheduledjobs', 'savedmemberroles', 'tickets']
 
 /**
  * Get slow query statistics from system.profile

@@ -27,6 +27,7 @@ const REGULAR_LAYOUT = [
   ['Management: Birthdays (2)', 'birthday', 'birthday-admin'],
   ['Management: Giveaways (2)', 'giveaway', 'giveaway-settings'],
   ['Management: Live alerts (1)', 'live'],
+  ['Management: Tickets (1)', 'ticket-settings'],
   ['Management: Command access (2)', 'permission', 'togglecommand'],
   ['Games: World of Warcraft (2)', 'rio', 'wow'],
   ['Games: Cards and dice (3)', 'pokemon', 'archidekt', 'roll'],
@@ -66,13 +67,13 @@ test('a regular user gets the website layout without 3d-print-status', async () 
   const { embed, layout } = await renderHelp('someone-else', [...allCommands].reverse())
   assert.deepEqual(layout, REGULAR_LAYOUT)
   assert.doesNotMatch(JSON.stringify(embed), /3d-print-status/)
-  assert.match(embed.footer.text, /^Total commands: 33 /)
+  assert.match(embed.footer.text, /^Total commands: 34 /)
 })
 
 test('the owner also gets 3d-print-status', async () => {
   const { embed, layout } = await renderHelp('owner', allCommands)
   assert.deepEqual(layout, [...REGULAR_LAYOUT, OWNER_FIELD])
-  assert.match(embed.footer.text, /^Total commands: 34 /)
+  assert.match(embed.footer.text, /^Total commands: 35 /)
 })
 
 test('an unknown command lands in Other and empty subcategories are skipped', async () => {
@@ -89,7 +90,7 @@ test('a large Other group is split and trimmed to fit the Discord limits', async
   assert.ok(embed.fields.length <= 25)
   assert.ok(embed.fields.every((field) => field.value.length <= 1024))
   assert.ok(embedLength(embed) <= 6000)
-  assert.match(embed.footer.text, /^Total commands: 109 /)
+  assert.match(embed.footer.text, /^Total commands: 110 /)
 
   const other = layout.filter(([name]) => name.startsWith('Other'))
   assert.equal(other[0][0], 'Other (75)')
