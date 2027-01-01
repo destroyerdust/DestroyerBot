@@ -795,14 +795,20 @@ async function saveActivity(guild, ticket, message) {
   const type = await findType(guild.id, ticket.typeId)
   const member = message.member ?? (await fetchMember(guild, message.author.id))
   const { isStaff, isOpener } = member ? getAccess({ ticket, type, member }) : {}
-  return Ticket.findOneAndUpdate(
-    { _id: ticket._id, status: 'open' },
+  const { createdAt } = message
+  const updated = await Ticket.findOneAndUpdate(
+    // A sweep can handle an older message after a newer one
+    { _id: ticket._id, status: 'open', lastActivityAt: { $lte: createdAt } },
     {
-      $max: { lastActivityAt: message.createdAt },
-      $set: { waitingOn: isStaff && !isOpener ? 'member' : 'staff', warnedAt: null },
+      $set: {
+        lastActivityAt: createdAt,
+        waitingOn: isStaff && !isOpener ? 'member' : 'staff',
+        warnedAt: null,
+      },
     },
     { returnDocument: 'after' }
   )
+  return updated ?? Ticket.findById(ticket._id)
 }
 
 /**

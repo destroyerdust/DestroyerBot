@@ -1928,6 +1928,16 @@ test('staff who open a ticket are the member in it', { skip }, async () => {
   assert.equal((await stateOf(ticket))[0], 'staff')
 })
 
+test('an older message that is handled late changes nothing', { skip }, async () => {
+  await setUp()
+  const ticket = await openTicket()
+  at(NOW + 2 * MINUTE)
+  await write(ticket, HELPER, 'Try this')
+  at(NOW + MINUTE)
+  await write(ticket, USER, 'Hello?')
+  assert.deepEqual(await stateOf(ticket), ['member', NOW + 2 * MINUTE, null])
+})
+
 test('bots, system messages and closed tickets do not count as activity', { skip }, async () => {
   await setUp()
   const ticket = await openTicket()
