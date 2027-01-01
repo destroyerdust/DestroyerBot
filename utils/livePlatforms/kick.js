@@ -42,7 +42,7 @@ module.exports = {
         {
           streamId: stream.id,
           title: stream.title,
-          game: stream.category.name,
+          game: stream.category?.name ?? '',
           imageUrl: stream.thumbnail,
           startedAt: new Date(stream.started_at),
         },

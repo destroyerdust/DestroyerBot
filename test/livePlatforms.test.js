@@ -7,6 +7,7 @@ const KEYS = {
   TWITCH_CLIENT_SECRET: 'twitch-secret',
   KICK_CLIENT_ID: 'kick-id',
   KICK_CLIENT_SECRET: 'kick-secret',
+  YOUTUBE_API_KEY: 'youtube-key',
 }
 const fixture = (name) => structuredClone(require(`./fixtures/live/${name}.json`))
 const ids = (count) => Array.from({ length: count }, (_, i) => ({ platformId: String(i + 1) }))
@@ -39,6 +40,9 @@ beforeEach(() => {
       json({ access_token: `token-${++tokens}`, expires_in: 3600, token_type: 'Bearer' }),
     'public/v1/channels': () => json(fixture('kick-channels')),
     'public/v1/users/livestreams': () => json(fixture('kick-livestreams')),
+    'youtube/v3/channels': () => json(fixture('youtube-channels')),
+    'youtube/v3/playlistItems': () => json(fixture('youtube-playlist')),
+    'youtube/v3/videos': () => json(fixture('youtube-videos')),
     'helix/users': () => json(fixture('twitch-users')),
     'helix/streams': () => json(fixture('twitch-streams')),
   }
@@ -156,6 +160,13 @@ test('a rate limit says how long to wait', async () => {
   await assert.rejects(platforms.twitch.check(ids(1)), { status: 429, retryAfterMs: null })
 })
 
+test('a kick stream without a category has no game', async () => {
+  const sample = fixture('kick-livestreams')
+  sample.data[0].category = null
+  answers['public/v1/users/livestreams'] = () => json(sample)
+  assert.equal((await platforms.kick.check(ids(1))).get('123').game, '')
+})
+
 test('no failure carries a key, a token, a link or an answer', async () => {
   const failures = {
     'refused key': ['id.twitch.tv', () => json({ message: 'twitch-secret is invalid' }, 403)],
@@ -238,4 +249,130 @@ test('kick gives the current names, 50 per request', async () => {
   )
   assert.deepEqual([...names], [['123', 'john-doe']])
   assert.equal(platforms.kick.getUrl({ name: 'john-doe' }), 'https://kick.com/john-doe')
+})
+
+const YOUTUBE_ID = 'UC_x5XG1OV2P6uZZ5FSM9Ttw'
+const channel = (platformId = YOUTUBE_ID, currentStreamId = null) => ({
+  platformId,
+  currentStreamId,
+})
+const videos = (...names) =>
+  json({ items: fixture('youtube-videos').items.filter(({ id }) => names.includes(id)) })
+
+test('youtube is set up only with a key, and limits how many channels it follows', () => {
+  assert.equal(platforms.youtube.isSetUp(), true)
+  delete process.env.YOUTUBE_API_KEY
+  assert.equal(platforms.youtube.isSetUp(), false)
+
+  delete process.env.YOUTUBE_MAX_CHANNELS
+  assert.equal(platforms.youtube.getMaxChannels(), 30)
+  process.env.YOUTUBE_MAX_CHANNELS = '5'
+  assert.equal(platforms.youtube.getMaxChannels(), 5)
+  delete process.env.YOUTUBE_MAX_CHANNELS
+})
+
+test('youtube looks up a handle or a channel ID', async () => {
+  const expected = { platformId: YOUTUBE_ID, name: 'Google for Developers' }
+  assert.deepEqual(await platforms.youtube.lookUp('@googledevelopers'), expected)
+  assert.deepEqual(await platforms.youtube.lookUp(YOUTUBE_ID), expected)
+  const [byHandle, byId] = requests.map(({ url }) => new URL(url).searchParams)
+  assert.equal(byHandle.get('forHandle'), '@googledevelopers')
+  assert.equal(byHandle.get('key'), 'youtube-key')
+  assert.equal(byId.get('id'), YOUTUBE_ID)
+  // YouTube leaves the list out when nothing was found
+  answers['youtube/v3/channels'] = () => json({ pageInfo: { totalResults: 0 } })
+  assert.equal(await platforms.youtube.lookUp('@nobody'), null)
+})
+
+test('youtube finds a live stream, but no Premiere and no scheduled stream', async () => {
+  const live = await platforms.youtube.check([channel()])
+  assert.deepEqual(
+    [...live],
+    [
+      [
+        YOUTUBE_ID,
+        {
+          streamId: 'livestream1',
+          title: 'A live stream',
+          game: '',
+          imageUrl: 'https://i.ytimg.com/vi/livestream1/maxresdefault_live.jpg',
+          startedAt: new Date('2027-06-15T11:55:00Z'),
+        },
+      ],
+    ]
+  )
+  const playlist = new URL(requestsTo('playlistItems')[0].url).searchParams
+  assert.equal(playlist.get('playlistId'), 'UU_x5XG1OV2P6uZZ5FSM9Ttw')
+  assert.equal(
+    platforms.youtube.getUrl(channel()),
+    `https://www.youtube.com/channel/${YOUTUBE_ID}/live`
+  )
+
+  answers['youtube/v3/videos'] = () => videos('premiere001', 'scheduled01')
+  assert.equal((await platforms.youtube.check([channel()])).size, 0)
+})
+
+test('youtube costs one unit per channel and one per 50 videos', async () => {
+  let upload = 0
+  answers['youtube/v3/playlistItems'] = () =>
+    json({ items: [1, 2].map(() => ({ contentDetails: { videoId: `video${++upload}` } })) })
+  answers['youtube/v3/videos'] = () => json({ items: [] })
+  await platforms.youtube.check(Array.from({ length: 30 }, (_, i) => channel(`UC${i}`)))
+  assert.equal(requestsTo('playlistItems').length, 30)
+  assert.deepEqual(
+    requestsTo('v3/videos').map(({ url }) => new URL(url).searchParams.get('id').split(',').length),
+    [50, 10]
+  )
+})
+
+test('youtube keeps asking about the stream that is live after newer uploads', async () => {
+  answers['youtube/v3/playlistItems'] = () =>
+    json({ items: [{ contentDetails: { videoId: 'scheduled01' } }] })
+  answers['youtube/v3/videos'] = (url) => videos(...new URL(url).searchParams.get('id').split(','))
+  assert.equal((await platforms.youtube.check([channel()])).size, 0)
+  const live = await platforms.youtube.check([channel(YOUTUBE_ID, 'livestream1')])
+  assert.equal(live.get(YOUTUBE_ID).streamId, 'livestream1')
+})
+
+test('youtube stays with the stream it knows when a channel has two', async () => {
+  const sample = fixture('youtube-videos')
+  const [, known] = sample.items
+  sample.items = [{ ...structuredClone(known), id: 'second00001' }, known]
+  answers['youtube/v3/videos'] = () => json(sample)
+  const live = await platforms.youtube.check([channel(YOUTUBE_ID, 'livestream1')])
+  assert.equal(live.get(YOUTUBE_ID).streamId, 'livestream1')
+  sample.items.reverse()
+  assert.equal(
+    (await platforms.youtube.check([channel(YOUTUBE_ID, 'livestream1')])).get(YOUTUBE_ID).streamId,
+    'livestream1'
+  )
+})
+
+test('a youtube channel without uploads is not live, and no error', async () => {
+  answers['youtube/v3/playlistItems'] = () =>
+    json({ error: { errors: [{ reason: 'playlistNotFound' }] } }, 404)
+  assert.equal((await platforms.youtube.check([channel()])).size, 0)
+  assert.equal(requestsTo('v3/videos').length, 0)
+})
+
+test('youtube waits until midnight in California once its daily limit is reached', async () => {
+  answers['youtube/v3/playlistItems'] = () => json(fixture('youtube-quota'), 403)
+  await assert.rejects(platforms.youtube.check([channel()]), (error) => {
+    assertNoSecrets(error)
+    assert.equal(error.message, "YouTube's daily limit is reached")
+    const until = new Date(Date.now() + error.retryAfterMs)
+    assert.equal(until.toISOString(), '2027-06-16T07:00:00.000Z')
+    return true
+  })
+  answers['youtube/v3/playlistItems'] = () => json({ message: 'youtube-key' }, 403)
+  await assert.rejects(platforms.youtube.check([channel()]), (error) => {
+    assertNoSecrets(error)
+    return error.status === 403 && error.retryAfterMs === null
+  })
+})
+
+test('youtube gives the current names', async () => {
+  const names = await platforms.youtube.refresh([YOUTUBE_ID, 'UCgone'])
+  assert.deepEqual([...names], [[YOUTUBE_ID, 'Google for Developers']])
+  assert.equal(new URL(requests[0].url).searchParams.get('id'), `${YOUTUBE_ID},UCgone`)
 })

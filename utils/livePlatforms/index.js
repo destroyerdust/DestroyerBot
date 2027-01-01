@@ -12,4 +12,5 @@
 module.exports = {
   twitch: require('./twitch'),
   kick: require('./kick'),
+  youtube: require('./youtube'),
 }
