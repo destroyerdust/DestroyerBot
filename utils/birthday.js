@@ -30,6 +30,7 @@ const POST_JOB_TYPE = 'birthday-post'
 const ROLE_REMOVAL_JOB_TYPE = 'birthday-role-removal'
 const SYNC_INTERVAL_MS = 60 * 1000
 const ROLE_DURATION_MS = 24 * 60 * 60 * 1000
+const REMOVAL_RETRY_MS = 60 * 60 * 1000
 const UPCOMING_LENGTH = 10
 const MAX_MESSAGE_LENGTH = 2000
 const MAX_MENTIONS = 100 // Discord's limit for allowed_mentions
@@ -246,7 +247,7 @@ async function findBirthdaysInServer(guild, date) {
     guild,
     birthdays.map(({ userId }) => userId)
   )
-  return birthdays.filter(({ userId }) => members.has(userId))
+  return { birthdays: birthdays.filter(({ userId }) => members.has(userId)), members }
 }
 
 async function runPost({ guildId, data: { date } }, client) {
@@ -260,7 +261,7 @@ async function runPost({ guildId, data: { date } }, client) {
   if (getNextDate(settings.timezone, lastBirthdayPost, now) !== date) return
   if (getPostTime(date, settings) > now) return
 
-  const birthdays = await findBirthdaysInServer(guild, date)
+  const { birthdays, members } = await findBirthdaysInServer(guild, date)
   const claim = await claimDay(guildId, date)
   if (!claim || birthdays.length === 0) return
 
@@ -270,13 +271,7 @@ async function runPost({ guildId, data: { date } }, client) {
     await claim.undo()
     throw error
   }
-  if (settings.roleId) {
-    await giveBirthdayRole(
-      guild,
-      settings.roleId,
-      birthdays.map(({ userId }) => userId)
-    )
-  }
+  if (settings.roleId) await giveBirthdayRole(guild, settings.roleId, [...members.values()])
 }
 
 async function sendPost(guild, settings, birthdays, date) {
@@ -301,7 +296,7 @@ async function sendPost(guild, settings, birthdays, date) {
  * Give the birthday role, and plan its removal. Problems are only logged, because a retry would
  * need to post again
  */
-async function giveBirthdayRole(guild, roleId, userIds) {
+async function giveBirthdayRole(guild, roleId, members) {
   const problem = guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)
     ? getRoleProblem(guild, roleId)
     : "can't be given without the Manage Roles permission"
@@ -310,24 +305,17 @@ async function giveBirthdayRole(guild, roleId, userIds) {
     return
   }
 
-  for (const userId of userIds) {
+  for (const member of members) {
+    if (member.pending || member.roles.cache.has(roleId)) continue
     try {
-      const member = await fetchMember(guild, userId)
-      if (!member || member.pending || member.roles.cache.has(roleId)) continue
-      const data = { userId, roleId }
-      // First, so a role that was given is always removed again
+      // Stored first and kept after an error, because Discord can give the role and still fail to answer
       await scheduleJob({
         type: ROLE_REMOVAL_JOB_TYPE,
         guildId: guild.id,
         runAt: new Date(Date.now() + ROLE_DURATION_MS),
-        data,
+        data: { userId: member.id, roleId },
       })
-      try {
-        await member.roles.add(roleId, 'Birthday')
-      } catch (error) {
-        await cancelJobs({ type: ROLE_REMOVAL_JOB_TYPE, guildId: guild.id, data })
-        throw error
-      }
+      await member.roles.add(roleId, 'Birthday')
     } catch (error) {
       logger.warn({ guildId: guild.id, roleId, error: error.message }, 'Birthday role failed')
     }
@@ -339,8 +327,22 @@ async function removeBirthdayRole({ guildId, data: { userId, roleId } }, client)
   if (!guild) return
   // Autorole would give it back for good to a member who left with the role
   await SavedMemberRoles.updateOne({ guildId, userId }, { $pull: { roleIds: roleId } })
-  const member = await fetchMember(guild, userId)
-  if (member?.roles.cache.has(roleId)) await member.roles.remove(roleId, 'Birthday is over')
+  try {
+    const member = await fetchMember(guild, userId)
+    if (member?.roles.cache.has(roleId)) await member.roles.remove(roleId, 'Birthday is over')
+  } catch (error) {
+    // The scheduler gives up after a few minutes, which would leave the role on for good
+    logger.warn(
+      { guildId, roleId, error: error.message },
+      'Could not remove a birthday role, trying again in an hour'
+    )
+    await scheduleJob({
+      type: ROLE_REMOVAL_JOB_TYPE,
+      guildId,
+      runAt: new Date(Date.now() + REMOVAL_RETRY_MS),
+      data: { userId, roleId },
+    })
+  }
 }
 
 /**

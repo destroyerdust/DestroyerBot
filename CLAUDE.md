@@ -382,7 +382,7 @@ Optional (feature-specific):
 - Saving a setting never touches a job. `syncPosts` compares the settings of every server with its planned `birthday-post` job once a minute, and replaces the job if the date, hour or timezone differ. This also covers changes in the web panel
 - The post job checks the settings again, because they can change after it was planned
 - `lastBirthdayPost` is claimed in one atomic update before the post is sent, and only for a later day. A failed send gives the day back for a retry. Only the post job may change this field
-- Give the role after the post, and store its removal job first. The job keeps the role's ID, because the setting can change within the 24 hours
+- Give the role after the post, and store its removal job first. The job keeps the role's ID, because the setting can change within the 24 hours. A failed removal is tried again every hour
 - `leftAt` is set when a member or the bot leaves, and a MongoDB expiry index deletes the birthday 30 days later. Set it only through `savePresence` or `handleGuildRemoved`
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB, with the same limits. It has no access to members' birthdays
 

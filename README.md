@@ -117,7 +117,7 @@ Members save their birthday, and the bot congratulates them on the day. It is of
 **Features:**
 
 - `/birthday set` saves a birthday in this server. The year is optional and only used to show an age
-- One post a day for everyone with a birthday, which pings only them. It never goes out twice for the same day
+- One post a day for everyone with a birthday, which pings only them. It never goes out twice for the same day, so a birthday saved after the post hour is first celebrated next year
 - `/birthday upcoming` lists the next 10 birthdays, and `/birthday show` shows one
 - Members decide if their age is shown, and can hide from both lists (`/birthday privacy`)
 - Admins choose the channel, message, hour and timezone (`/birthday-admin channel|message|time`). The default is 9 AM in New York

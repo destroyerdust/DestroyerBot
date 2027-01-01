@@ -601,7 +601,7 @@ test('a member who already had the role keeps it', { skip }, async () => {
 })
 
 test(
-  'a role that can not be given is skipped, and leaves no removal behind',
+  'a role that can not be given is skipped, and only an unclear error keeps its removal',
   { skip },
   async (t) => {
     for (const [userId, day, roleId] of [
@@ -626,9 +626,32 @@ test(
       'Birthday role skipped: it was deleted',
       'Birthday role failed',
     ])
-    assert.equal(await ScheduledJob.countDocuments({ type: 'birthday-role-removal' }), 0)
+    // Discord can give a role and still answer with an error
+    const removals = await ScheduledJob.find({ type: 'birthday-role-removal' })
+    assert.deepEqual(
+      removals.map(({ data }) => data),
+      [{ userId: OWNER, roleId: BIRTHDAY_ROLE }]
+    )
   }
 )
+
+test('a role that can not be removed is tried again until it is gone', { skip }, async (t) => {
+  await turnOn({ roleId: BIRTHDAY_ROLE })
+  await born(USER, 6, 15)
+  await checkAt('2027-06-15T13:00:00Z')
+  const { mock: refused } = t.mock.method(client.rest, 'delete', async () => {
+    throw new Error('Discord is down')
+  })
+  for (let hour = 13; hour < 20; hour++) await checkAt(`2027-06-16T${hour}:00:00Z`)
+  assert.equal(refused.callCount(), 7)
+  assert.deepEqual(rolesOf(), [BIRTHDAY_ROLE])
+  refused.restore()
+  await checkAt('2027-06-16T20:00:00Z')
+  assert.deepEqual(rolesOf(), [])
+  assert.equal(await ScheduledJob.countDocuments({ type: 'birthday-role-removal' }), 0)
+  assert.ok(!warnings.join().includes(USER))
+  assert.deepEqual(errors, [])
+})
 
 test('a role that autorole saved for a member who left is not given back', { skip }, async () => {
   await turnOn({ roleId: BIRTHDAY_ROLE })
