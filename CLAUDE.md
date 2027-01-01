@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling, role menu and birthday tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler, leveling, role menu, birthday and giveaway tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -141,6 +141,10 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     showAge: Boolean
   },
   lastBirthdayPost: 'YYYY-MM-DD',
+  giveaway: {
+    hostRoleIds: [roleIds],
+    dmWinners: Boolean
+  },
   timestamps: { createdAt, updatedAt }
 }
 ```
@@ -353,7 +357,7 @@ Optional (feature-specific):
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole, leveling, role menus and then birthdays at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays and then giveaways at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
@@ -385,6 +389,20 @@ Optional (feature-specific):
 - Give the role after the post, and store its removal job first. The job keeps the role's ID, because the setting can change within the 24 hours. A failed removal is tried again every hour
 - `leftAt` is set when a member or the bot leaves, and a MongoDB expiry index deletes the birthday 30 days later. Set it only through `savePresence` or `handleGuildRemoved`
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB, with the same limits. It has no access to members' birthdays
+
+### Giveaways
+
+- Logic in `utils/giveaway.js`, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
+- Giveaways and entries are only in MongoDB (`models/Giveaway.js`, `models/GiveawayEntry.js`), without a JSON backup. A MongoDB expiry index deletes both at `deleteAt`
+- Status: `starting` becomes `active` or `failed`, and `active` becomes `ended` or `cancelled`. Each change is one `findOneAndUpdate` that checks the old status. If it finds nothing, something else was faster, so tell nobody twice
+- The post is drawn from the giveaway and never read back. Change it only through `updatePost`, which runs in order per giveaway and reads the giveaway inside. Otherwise an old entry count could make an ended giveaway look open
+- `announcement` holds winners who were not told yet. It is saved in the same update that picks them, and cleared after the message is sent. `updatePost` sends it, so running it again finishes the work after a crash
+- The web panel (`DestroyerBot-web`) never posts or picks winners. It saves `request` on the giveaway and a `giveaway-request` job with `data: { giveawayId }`. The bot clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
+- The `giveaway-end` job ends a giveaway that is due. For one that ended before, it only updates the post, so nobody has to cancel it
+- Discord and the web panel share the limits and messages. Change them in both repos
+- `/giveaway` has no default permission, because Discord must show it to host roles. `mayHost` checks the member, also for the cancel button
+- Host roles are changed with `$addToSet` and `$pull`, because the web panel can change the list at the same moment
+- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System
 
