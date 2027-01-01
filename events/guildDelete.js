@@ -6,6 +6,7 @@ module.exports = {
   async execute(guild) {
     const logger = require('../logger')
     const { handleGuildRemoved } = require('../utils/autorole')
+    const birthday = require('../utils/birthday')
     const leveling = require('../utils/leveling')
     const roleMenu = require('../utils/roleMenu')
     logger.info(`Left guild: ${guild.name} (${guild.id})`)
@@ -34,6 +35,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error planning the role menu cleanup of a server'
+      )
+    }
+
+    try {
+      await birthday.handleGuildRemoved(guild.id)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error planning the birthday cleanup of a server'
       )
     }
   },

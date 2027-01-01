@@ -1,9 +1,15 @@
 const { Events } = require('discord.js')
 const logger = require('../logger')
-const { connectToDatabase, setProfilingLevel, getSlowQueries } = require('../utils/database')
+const {
+  connectToDatabase,
+  setProfilingLevel,
+  getSlowQueries,
+  UNLOGGED_COLLECTIONS,
+} = require('../utils/database')
 const { runMigration } = require('../utils/migrateToMongoDB')
 const { startCatchingUp } = require('../utils/catchUp')
 const { startScheduler } = require('../utils/scheduler')
+const { startPlanningPosts } = require('../utils/birthday')
 
 module.exports = {
   name: Events.ClientReady,
@@ -37,6 +43,7 @@ module.exports = {
         // Enable mongoose debug logging for query monitoring
         const mongoose = require('mongoose')
         mongoose.set('debug', (collection, method, query, doc, options) => {
+          if (UNLOGGED_COLLECTIONS.includes(collection)) return
           const start = Date.now()
 
           // Log slow queries (>100ms) for performance monitoring
@@ -98,6 +105,7 @@ module.exports = {
 
     // Not in the block above, because the scheduler keeps trying to reach MongoDB
     startScheduler(client)
+    startPlanningPosts(client)
     await startCatchingUp(client)
   },
 }

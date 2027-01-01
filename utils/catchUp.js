@@ -1,6 +1,7 @@
 const mongoose = require('mongoose')
 const logger = require('../logger')
 const { checkWaitingMembers, loadMembersForRestore } = require('./autorole')
+const birthday = require('./birthday')
 const leveling = require('./leveling')
 const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
@@ -10,6 +11,7 @@ const STEPS = [
   ['member lists for restoring roles', loadMembersForRestore],
   ['leveling', leveling.catchUp],
   ['role menus', roleMenu.catchUp],
+  ['birthdays', birthday.catchUp],
 ]
 
 async function catchUp(client) {

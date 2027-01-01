@@ -83,6 +83,19 @@ const levelingSettingsSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const birthdaySettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    channelId: { type: String, default: null },
+    message: { type: String, default: 'Happy birthday {users}!', maxlength: 1000 },
+    hour: { type: Number, default: 9, min: 0, max: 23 },
+    timezone: { type: String, default: 'America/New_York' },
+    roleId: { type: String, default: null },
+    showAge: { type: Boolean, default: true },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -103,6 +116,9 @@ const guildSettingsSchema = new mongoose.Schema(
     welcome: welcomeSettingsSchema,
     autorole: autoroleSettingsSchema,
     leveling: levelingSettingsSchema,
+    birthday: birthdaySettingsSchema,
+    // The last day whose birthdays were posted, as YYYY-MM-DD in the server's timezone
+    lastBirthdayPost: { type: String, default: null },
   },
   {
     timestamps: true, // Adds createdAt and updatedAt

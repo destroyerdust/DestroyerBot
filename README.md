@@ -110,6 +110,26 @@ A new reward or reward mode applies to each member at their next level-up, retur
 
 The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
 
+### Birthdays
+
+Members save their birthday, and the bot congratulates them on the day. It is off by default.
+
+**Features:**
+
+- `/birthday set` saves a birthday in this server. The year is optional and only used to show an age
+- One post a day for everyone with a birthday, which pings only them. It never goes out twice for the same day, so a birthday saved after the post hour is first celebrated next year
+- `/birthday upcoming` lists the next 10 birthdays, and `/birthday show` shows one
+- Members decide if their age is shown, and can hide from both lists (`/birthday privacy`)
+- Admins choose the channel, message, hour and timezone (`/birthday-admin channel|message|time`). The default is 9 AM in New York
+- An optional role for 24 hours (`/birthday-admin role`)
+- `/birthday-admin status` shows every setting and any role or channel that doesn't work, and `/birthday-admin test` sends a sample post
+- February 29 is celebrated on February 28 in years without a leap day
+- A birthday is deleted 30 days after the member or the bot leaves the server
+
+A changed setting applies within about a minute. If the bot was offline at the chosen hour, it posts when it is back on the same day.
+
+The bot needs View Channel and Send Messages, plus Manage Roles for the birthday role. Its own role must be above the birthday role. `/birthday-admin` is for members with Manage Server.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -207,6 +227,11 @@ An automated moderation logging system that tracks message activities in Discord
 - `/leaderboard [page]` - Show the members with the most XP, ten per page
 - `/leveling` - Configure leveling (status, toggle, xp, announce, message, exclude-channel, exclude-role, reward-set, reward-remove, reward-mode, max-level)
 - `/xp` - Change the XP and levels of members (add, remove, set, reset)
+
+#### Birthdays
+
+- `/birthday` - Save your birthday, and see when others have theirs (set, remove, show, upcoming, privacy)
+- `/birthday-admin` - Configure birthday posts (status, toggle, channel, message, time, role, show-age, set, remove, test)
 
 #### Command access
 
@@ -343,7 +368,7 @@ LOG_LEVEL=debug
 
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, and member XP. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, and birthdays. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 

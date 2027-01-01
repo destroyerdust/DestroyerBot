@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling and role menu tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler, leveling, role menu and birthday tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -131,6 +131,16 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     rewardMode: 'keepAll' | 'highestOnly',
     maxLevel: Number
   },
+  birthday: {
+    enabled: Boolean,
+    channelId: String,
+    message: String,
+    hour: Number,
+    timezone: String,
+    roleId: String,
+    showAge: Boolean
+  },
+  lastBirthdayPost: 'YYYY-MM-DD',
   timestamps: { createdAt, updatedAt }
 }
 ```
@@ -343,7 +353,7 @@ Optional (feature-specific):
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole, leveling and then role menus at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling, role menus and then birthdays at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
@@ -364,6 +374,17 @@ Optional (feature-specific):
 - `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
 - The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
 - The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
+
+### Birthdays
+
+- Logic in `utils/birthday.js`, date rules in `utils/birthdayDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
+- Birthdays are only in MongoDB (`models/Birthday.js`), without a JSON backup. Never write them to the logs, not even which member got the birthday role
+- Saving a setting never touches a job. `syncPosts` compares the settings of every server with its planned `birthday-post` job once a minute, and replaces the job if the date, hour or timezone differ. This also covers changes in the web panel
+- The post job checks the settings again, because they can change after it was planned
+- `lastBirthdayPost` is claimed in one atomic update before the post is sent, and only for a later day. A failed send gives the day back for a retry. Only the post job may change this field
+- Give the role after the post, and store its removal job first. The job keeps the role's ID, because the setting can change within the 24 hours. A failed removal is tried again every hour
+- `leftAt` is set when a member or the bot leaves, and a MongoDB expiry index deletes the birthday 30 days later. Set it only through `savePresence` or `handleGuildRemoved`
+- The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB, with the same limits. It has no access to members' birthdays
 
 ### Message Logging System
 

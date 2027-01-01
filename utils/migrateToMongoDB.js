@@ -80,6 +80,7 @@ async function migrateSettings() {
           },
           autorole: settings.autorole,
           leveling: settings.leveling,
+          birthday: settings.birthday,
         })
 
         await guildSettings.save()

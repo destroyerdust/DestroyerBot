@@ -36,6 +36,17 @@ const LEVELING_DEFAULTS = {
   rewardMode: 'keepAll',
   maxLevel: 500,
 }
+const BIRTHDAY_DEFAULTS = {
+  enabled: false,
+  channelId: null,
+  message: 'Happy birthday {users}!',
+  hour: 9,
+  timezone: 'America/New_York',
+  roleId: null,
+  showAge: true,
+}
+// Sections that are never read from the backup, because their features need MongoDB anyway
+const SECTION_DEFAULTS = { leveling: LEVELING_DEFAULTS, birthday: BIRTHDAY_DEFAULTS }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
 
@@ -2135,15 +2146,50 @@ async function updateAutoroleAsync(guildId, changes) {
   }
 }
 
-function readLevelingAndSyncBackup(guildId, stored) {
-  const leveling = { ...LEVELING_DEFAULTS, ...stored?.leveling?.toObject() }
+function readSectionAndSyncBackup(guildId, section, stored) {
+  const defaults = SECTION_DEFAULTS[section]
+  const current = { ...defaults, ...stored?.[section]?.toObject() }
   const settings = loadSettings()
-  const backup = { ...LEVELING_DEFAULTS, ...settings[guildId]?.leveling }
-  if (!isDeepStrictEqual(leveling, backup)) {
-    settings[guildId] = { guildId, commandPermissions: {}, ...settings[guildId], leveling }
+  const backup = { ...defaults, ...settings[guildId]?.[section] }
+  if (!isDeepStrictEqual(current, backup)) {
+    settings[guildId] = {
+      guildId,
+      commandPermissions: {},
+      ...settings[guildId],
+      [section]: current,
+    }
     saveSettings(settings)
   }
-  return leveling
+  return current
+}
+
+async function getSectionAsync(guildId, section) {
+  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
+  return runInOrder(`${section} settings ${guildId}`, async () =>
+    readSectionAndSyncBackup(guildId, section, await GuildSettings.findOne({ guildId }))
+  )
+}
+
+/**
+ * Save to MongoDB, then to JSON
+ * @param {string} guildId - Guild ID
+ * @param {string} section - A key of SECTION_DEFAULTS
+ * @param {Object} changes - The settings to change
+ * @param {(settings: Object) => void} [onSaved] - Runs before the next read or change of the section
+ */
+async function updateSectionAsync(guildId, section, changes, onSaved) {
+  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
+  const update = Object.entries(changes).map(([key, value]) => [`${section}.${key}`, value])
+  await runInOrder(`${section} settings ${guildId}`, async () => {
+    const stored = await GuildSettings.findOneAndUpdate(
+      { guildId },
+      { $set: Object.fromEntries(update) },
+      { upsert: true, runValidators: true, returnDocument: 'after' }
+    )
+    const settings = readSectionAndSyncBackup(guildId, section, stored)
+    onSaved?.(settings)
+  })
+  logger.info({ guildId, section, changes }, 'Guild settings updated (MongoDB + JSON)')
 }
 
 /**
@@ -2152,12 +2198,7 @@ function readLevelingAndSyncBackup(guildId, stored) {
  * @returns {Promise<Object>} Leveling settings with defaults filled in
  * @throws If MongoDB can't be read
  */
-async function getLevelingAsync(guildId) {
-  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
-  return runInOrder(`leveling settings ${guildId}`, async () =>
-    readLevelingAndSyncBackup(guildId, await GuildSettings.findOne({ guildId }))
-  )
-}
+const getLevelingAsync = (guildId) => getSectionAsync(guildId, 'leveling')
 
 function cacheLeveling(guildId, leveling) {
   const entry = { leveling, expiresAt: Date.now() + LEVELING_CACHE_MS }
@@ -2187,19 +2228,26 @@ function getCachedLevelingAsync(guildId) {
  * @param {Object} changes - The leveling settings to change
  * @throws If MongoDB can't be written
  */
-async function updateLevelingAsync(guildId, changes) {
-  if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
-  const update = Object.entries(changes).map(([key, value]) => [`leveling.${key}`, value])
-  await runInOrder(`leveling settings ${guildId}`, async () => {
-    const stored = await GuildSettings.findOneAndUpdate(
-      { guildId },
-      { $set: Object.fromEntries(update) },
-      { upsert: true, runValidators: true, returnDocument: 'after' }
-    )
-    cacheLeveling(guildId, Promise.resolve(readLevelingAndSyncBackup(guildId, stored)))
-  })
-  logger.info({ guildId, changes }, 'Leveling settings updated (MongoDB + JSON)')
-}
+const updateLevelingAsync = (guildId, changes) =>
+  updateSectionAsync(guildId, 'leveling', changes, (leveling) =>
+    cacheLeveling(guildId, Promise.resolve(leveling))
+  )
+
+/**
+ * Get the birthday settings for a guild from MongoDB, never from the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Birthday settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+const getBirthdayAsync = (guildId) => getSectionAsync(guildId, 'birthday')
+
+/**
+ * Change some birthday settings for a guild (async, saves to MongoDB, then to JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The birthday settings to change
+ * @throws If MongoDB can't be written
+ */
+const updateBirthdayAsync = (guildId, changes) => updateSectionAsync(guildId, 'birthday', changes)
 
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
@@ -2261,6 +2309,8 @@ module.exports = {
   getLevelingAsync,
   getCachedLevelingAsync,
   updateLevelingAsync,
+  getBirthdayAsync,
+  updateBirthdayAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,
