@@ -866,6 +866,28 @@ test('a click while the giveaway is being ended leaves no entry', { skip }, asyn
   assert.equal(await GiveawayEntry.countDocuments(), 0)
 })
 
+test('nobody enters while the winners of an early end are drawn', { skip }, async () => {
+  const giveaway = await startWithEntries({ winners: 2 }, [USER])
+  const endIt = () => say('giveaway end', { giveaway: giveaway.id })
+  refuse = (call) => call.startsWith('get /channels') && new Error('Service Unavailable')
+  assert.equal(await endIt(), UNAVAILABLE)
+  refuse = noop
+  assert.equal(await enter(giveaway, THIRD), ENTERED, 'an end that failed closes nothing')
+
+  const shard = client.ws.shards.get(0)
+  const { send } = shard
+  let answer
+  shard.send = async (packet) => {
+    shard.send = send
+    answer = await enter(giveaway, FRIEND)
+    send(packet)
+  }
+  await endIt()
+  assert.equal(answer, ENDED)
+  assert.deepEqual((await load(giveaway)).winnerIds.sort(), [USER, THIRD].sort())
+  assert.deepEqual((await entriesOf(giveaway)).sort(), [USER, THIRD].sort())
+})
+
 test('a database error during a click is answered too', { skip }, async (t) => {
   const giveaway = await start()
   t.mock.method(GiveawayEntry, 'create', async () => {

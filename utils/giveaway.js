@@ -46,6 +46,9 @@ const NO_WINNER = 'No valid entries, so there is no winner.'
 // Giveaways whose post waits for a new entry count
 const waitingForCount = new Set()
 
+// IDs of giveaways whose winners are being drawn. Nobody can enter these any more
+const drawing = new Set()
+
 const listMembers = (userIds) => userIds.map((id) => `<@${id}>`).join(', ')
 const cantPostIn = (channelId) => `I can't post in <#${channelId}>. Check my permissions there.`
 const timestamp = (date, style) => `<t:${Math.floor(date.getTime() / 1000)}:${style}>`
@@ -411,6 +414,15 @@ async function finish(guild, giveaway, changes) {
  */
 async function end(guild, giveaway) {
   if (giveaway.status !== 'active') return { problem: ENDED }
+  drawing.add(giveaway.id)
+  try {
+    return await drawAndFinish(guild, giveaway)
+  } finally {
+    drawing.delete(giveaway.id)
+  }
+}
+
+async function drawAndFinish(guild, giveaway) {
   const wasPostDeleted = !(await hasPost(guild, giveaway))
   const winnerIds = wasPostDeleted ? [] : await pickWinners(guild, giveaway, giveaway.winnerCount)
   const result = await finish(guild, giveaway, {
@@ -547,7 +559,7 @@ const clicks = {
     }
     // It may have ended since it was read, and then nothing would update or count this entry
     const { status } = await Giveaway.findById(giveaway._id, 'status')
-    if (!OPEN.includes(status)) {
+    if (!OPEN.includes(status) || drawing.has(giveaway.id)) {
       await GiveawayEntry.deleteOne(ids)
       return { content: ENDED }
     }
@@ -576,7 +588,8 @@ async function answerClick(interaction, action, giveawayId) {
   try {
     const giveaway = await findGiveaway(guild.id, giveawayId)
     // The bot may not have ended it yet
-    const isOpen = OPEN.includes(giveaway?.status) && giveaway.endsAt > new Date()
+    const isOpen =
+      OPEN.includes(giveaway?.status) && giveaway.endsAt > new Date() && !drawing.has(giveawayId)
     return isOpen ? await clicks[action](interaction, giveaway) : { content: ENDED }
   } catch (error) {
     logger.error(
