@@ -40,6 +40,7 @@ const {
   updateLevelingAsync,
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { runInOrder } = require('../utils/runInOrder')
 const { runDueJobs, scheduleJob } = require('../utils/scheduler')
 const { startCatchingUp } = require('../utils/catchUp')
 const { catchUp, getLevelProgress } = require('../utils/leveling')
@@ -347,6 +348,8 @@ async function acceptRules() {
   await settled()
 }
 const waitForOverlap = () => new Promise((resolve) => setTimeout(resolve, 100))
+/** The next task in this queue starts once the catch-up is done */
+const caughtUp = () => runInOrder('catch-up', () => {})
 const interactionData = (userId) => ({
   id: nextId(),
   application_id: BOT,
@@ -1165,7 +1168,7 @@ test(
     await autorole.started
     await waitForOverlap()
     autorole.release()
-    await waitForOverlap()
+    await caughtUp()
     assert.deepEqual(rolesOf(), ['1', '2'], 'autorole did not undo the reward role')
   }
 )
@@ -1180,7 +1183,7 @@ test(
     await whileMongoIsDown(() => startCatchingUp(client))
     assert.equal(fetch.mock.callCount(), 0)
     mongoose.connection.emit('connected')
-    await waitForOverlap()
+    await caughtUp()
     assert.equal(fetch.mock.callCount(), 1)
   }
 )
@@ -1194,7 +1197,7 @@ test('the startup check runs once MongoDB is back', { skip }, async (t) => {
   await whileMongoIsDown(() => startCatchingUp(client))
   assert.equal(await inGuild(), true)
   mongoose.connection.emit('connected')
-  await waitForOverlap()
+  await caughtUp()
   assert.equal(await inGuild(), false)
 })
 
