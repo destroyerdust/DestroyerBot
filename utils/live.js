@@ -409,14 +409,12 @@ async function findFollowers(client, platform) {
   })
 }
 
-/** A channel that is still live is kept until its posts are finished */
+/** A channel is kept until its stream is over and its posts are finished */
 async function deleteUnfollowed(platform, followers) {
   const names = followers.map(({ streamer }) => streamer.name)
   const unfollowed = { platform, status: 'offline', names: { $nin: names } }
-  const ids = await LiveChannel.distinct('_id', unfollowed)
-  if (ids.length === 0) return
-  await finish({ liveChannelId: { $in: ids }, deleteAt: null })
-  await LiveChannel.deleteMany({ ...unfollowed, _id: { $in: ids } })
+  const unfinished = await LivePost.distinct('liveChannelId', { deleteAt: null })
+  await LiveChannel.deleteMany({ ...unfollowed, _id: { $nin: unfinished } })
 }
 
 async function hasRoom(client, platform) {
@@ -485,8 +483,11 @@ async function checkChannels(client, platform, channels, followers) {
   const wanted = new Set(
     followers.filter(({ settings }) => settings.enabled).map(({ streamer }) => streamer.name)
   )
-  const isWatched = ({ status, names }) =>
-    status !== 'offline' || names.some((name) => wanted.has(name))
+  const unfinished = new Set(
+    (await LivePost.distinct('liveChannelId', { deleteAt: null })).map(String)
+  )
+  const isWatched = ({ id, status, names }) =>
+    status !== 'offline' || unfinished.has(id) || names.some((name) => wanted.has(name))
   const checkable = channels.filter(({ problem }) => !problem)
 
   // The bot doesn't know what these do. When alerts are turned on, an old stream must stay quiet
