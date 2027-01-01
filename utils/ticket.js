@@ -14,6 +14,7 @@ const {
   RESTJSONErrorCodes,
   TextInputStyle,
   ThreadAutoArchiveDuration,
+  escapeMarkdown,
 } = require('discord.js')
 const { isObjectIdOrHexString } = require('mongoose')
 const logger = require('../logger')
@@ -22,14 +23,19 @@ const Ticket = require('../models/Ticket')
 const { fetchMember } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { getTicketsAsync, updateTicketsAsync } = require('./guildSettings')
+const { fetchMembers } = require('./leveling')
 const { deletePost, toDiscordEmoji, wasDeleted } = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 const { MAX_RUNS, registerJobHandler } = require('./scheduler')
 const { buildTranscript } = require('./transcript')
 
 const PANEL_JOB_TYPE = 'ticket-panel'
-const DAY_MS = 24 * 60 * 60 * 1000
+const SWEEP_INTERVAL_MS = 5 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
 const KEEP_MS = 90 * DAY_MS
+const KEEP_AFTER_LEAVING_MS = 30 * DAY_MS
+const RECENT_MESSAGES = 50 // Enough to skip what the bot wrote after the last person
 const MAX_EVENTS = 100
 const MAX_BATCH = 100 // Discord's limit for messages in one request
 const MAX_REASON_LENGTH = 500
@@ -56,6 +62,16 @@ const CLOSED = 'This ticket is closed. Reopen it first.'
 const CANT_OPEN = "I can't open tickets in that channel. Ask an admin to check my permissions."
 const NOT_ALLOWED = "Discord didn't let me do that. Ask an admin to check my permissions."
 const GONE = 'The thread of this ticket was deleted, so the ticket is closed.'
+
+const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
+
+/**
+ * Check if a channel is the private thread of a ticket, without MongoDB
+ * @param {import('discord.js').Channel} channel
+ * @returns {boolean}
+ */
+const isTicketThread = (channel) =>
+  channel.type === ChannelType.PrivateThread && channel.ownerId === channel.client.user.id
 
 // Discord understood the request and said no, so trying again won't help. Lower codes are timeouts
 const isRefusal = (error) => error instanceof DiscordAPIError && error.code >= 10_000
@@ -288,6 +304,11 @@ function getAccess({ ticket, type, member }) {
   }
 }
 
+async function findType(guildId, typeId) {
+  const { types } = await getTicketsAsync(guildId)
+  return types.find(({ id }) => id === typeId)
+}
+
 /**
  * Find out which tickets a member is staff for
  * @returns {Promise<Object|null>} A filter for the tickets, or null if there are none
@@ -493,8 +514,7 @@ const wakeThread = (thread) => thread.archived && thread.edit({ archived: false 
  */
 function act(guild, ticketId, action, { member, via, reason = '', userId = null }) {
   return withTicket(guild, ticketId, async (ticket) => {
-    const { types } = await getTicketsAsync(guild.id)
-    const type = types.find(({ id }) => id === ticket.typeId)
+    const type = await findType(guild.id, ticket.typeId)
     const { isOpener, isStaff } = getAccess({ ticket, type, member })
     if (!isStaff && !(action === 'close' && isOpener)) return { problem: NOT_STAFF }
     const actor = { id: member.id, name: member.displayName, via }
@@ -761,6 +781,241 @@ async function handleComponent(interaction, [action, ...args]) {
   if (isClosed) await lockClosedThread(interaction.guild, args[0])
 }
 
+const isFromPerson = ({ author, system, webhookId }) => !author.bot && !webhookId && !system
+
+/** Save who wrote last, and start the time before the ticket closes again */
+async function saveActivity(guild, ticket, message) {
+  const type = await findType(guild.id, ticket.typeId)
+  const member = message.member ?? (await fetchMember(guild, message.author.id))
+  const { isStaff, isOpener } = member ? getAccess({ ticket, type, member }) : {}
+  return Ticket.findOneAndUpdate(
+    { _id: ticket._id, status: 'open' },
+    {
+      $max: { lastActivityAt: message.createdAt },
+      $set: { waitingOn: isStaff && !isOpener ? 'member' : 'staff', warnedAt: null },
+    },
+    { returnDocument: 'after' }
+  )
+}
+
+/**
+ * Handle a new message in any channel
+ * @param {import('discord.js').Message} message
+ */
+async function handleMessage(message) {
+  const { channel, guild } = message
+  if (!guild || !isTicketThread(channel) || !isFromPerson(message)) return
+  if (!getConnectionStatus()) return
+  await runInOrder(`ticket message ${channel.id}`, async () => {
+    const isOpen = { guildId: guild.id, threadId: channel.id, status: 'open' }
+    const ticket = await Ticket.findOne(isOpen)
+    if (ticket) await saveActivity(guild, ticket, message)
+  })
+}
+
+/** Ask Discord for messages that the bot missed while it was offline */
+async function readMissedMessages(guild, ticket, thread) {
+  const recent = await thread.messages.fetch({ limit: RECENT_MESSAGES, cache: false })
+  const last = recent.find(
+    (message) => isFromPerson(message) && message.createdAt > ticket.lastActivityAt
+  )
+  return last ? saveActivity(guild, ticket, last) : ticket
+}
+
+/** Warn about an open ticket in which nobody writes, or close it if the warning is old enough */
+async function checkActivity(guild, ticket, { days, notice }) {
+  if (ticket.status !== 'open') return
+  const { _id, id, openerId } = ticket
+  const thread = await findThread(guild, ticket)
+  const { lastActivityAt, warnedAt } = await readMissedMessages(guild, ticket, thread)
+  const now = Date.now()
+  const warnFrom = lastActivityAt.getTime() + days * DAY_MS - notice
+  if (now < warnFrom) return
+  // An older warning is from before the admin allowed more time
+  if (!warnedAt || warnedAt < warnFrom) {
+    const closesAt = Math.floor((now + notice) / 1000)
+    await thread.send({
+      content: `<@${openerId}>, nobody has written here for a while. This ticket closes <t:${closesAt}:R>. Write a message to keep it open.`,
+      allowedMentions: { users: [openerId] },
+      // If Discord got it but its answer was lost, the next sweep doesn't post it again
+      nonce: id,
+      enforceNonce: true,
+    })
+    await Ticket.updateOne({ _id, lastActivityAt }, { $set: { warnedAt: new Date(now) } })
+    return
+  }
+  if (now < warnedAt.getTime() + notice) return
+
+  const reason = `Nobody wrote here for ${formatDays(days)}.`
+  const result = await actions.close(guild, ticket, getBotActor(guild), { reason })
+  if (result.problem) {
+    await postNote(thread, result.problem)
+    // Wait as long as after a warning, so that the note doesn't come every 5 minutes
+    const problem = toPlainText(guild, result.problem)
+    await Ticket.updateOne({ _id }, { $set: { warnedAt: new Date(now), problem } })
+  }
+  return result
+}
+
+async function sweepServer(guild) {
+  const justClosed = { $gte: new Date(Date.now() - DAY_MS) }
+  const closed = await Ticket.find({ guildId: guild.id, status: 'closed', closedAt: justClosed })
+  for (const { id, threadId } of closed) {
+    // The bot stopped or Discord failed before the thread was locked
+    const isArchived = guild.channels.cache.get(threadId)?.archived ?? true
+    if (!isArchived) await lockClosedThread(guild, id)
+  }
+
+  const { autoCloseDays: days } = await getTicketsAsync(guild.id)
+  if (days === 0) return
+  const notice = days === 1 ? 12 * HOUR_MS : DAY_MS
+  const due = await Ticket.find({
+    guildId: guild.id,
+    status: 'open',
+    lastActivityAt: { $lte: new Date(Date.now() - days * DAY_MS + notice) },
+  })
+  for (const { id } of due) {
+    try {
+      const { isClosed } = await withTicket(guild, id, (ticket) =>
+        checkActivity(guild, ticket, { days, notice })
+      )
+      if (isClosed) await lockClosedThread(guild, id)
+    } catch (error) {
+      logger.warn(
+        { guildId: guild.id, ticketId: id, error: error.message },
+        'Could not check an inactive ticket'
+      )
+    }
+  }
+}
+
+/**
+ * Warn about and close tickets in which nobody writes. Compares each ticket with the settings, so
+ * nobody has to plan anything after a message, a changed setting or a restart
+ * @param {import('discord.js').Client} client
+ */
+async function sweep(client) {
+  if (!getConnectionStatus()) return
+  for (const guildId of await Ticket.distinct('guildId')) {
+    const guild = client.guilds.cache.get(guildId)
+    if (!guild?.available) continue
+    try {
+      await sweepServer(guild)
+    } catch (error) {
+      logger.warn({ guildId, error: error.message }, 'Could not check the tickets of a server')
+    }
+  }
+}
+
+/**
+ * Check for inactive tickets now, then every 5 minutes
+ * @param {import('discord.js').Client} client
+ */
+function startSweeping(client) {
+  const run = () =>
+    runInOrder('ticket sweep', () => sweep(client)).catch((error) =>
+      logger.warn({ error: error.message }, 'Could not check for inactive tickets')
+    )
+  run()
+  setInterval(run, SWEEP_INTERVAL_MS)
+}
+
+/**
+ * Close the ticket of a thread that someone deleted
+ * @param {import('discord.js').ThreadChannel} thread
+ */
+async function handleThreadDelete(thread) {
+  if (!isTicketThread(thread) || !getConnectionStatus()) return
+  const { guild, id: threadId } = thread
+  const ticket = await Ticket.findOne({ guildId: guild.id, threadId, status: 'open' })
+  if (ticket) await withTicket(guild, ticket.id, (current) => closeWithoutThread(guild, current))
+}
+
+/**
+ * Close the tickets of a deleted channel. Discord does not report the threads in it
+ * @param {import('discord.js').GuildChannel} channel
+ */
+async function handleChannelDelete({ guild, type }) {
+  if (type !== ChannelType.GuildText || !getConnectionStatus()) return
+  for (const { id } of await Ticket.find({ guildId: guild.id, status: 'open' })) {
+    await withTicket(guild, id, async (ticket) => {
+      await findThread(guild, ticket)
+    })
+  }
+}
+
+async function noteOpenerLeft(guild, ticket) {
+  const thread = await findThread(guild, ticket)
+  const name = escapeMarkdown(ticket.openerName)
+  await postNote(thread, `**${name}** left the server. This ticket stays open for staff.`)
+  await Ticket.updateOne({ _id: ticket._id }, { $set: { openerLeft: true } })
+}
+
+/**
+ * Tell staff that the member of their ticket left
+ * @param {import('discord.js').GuildMember|import('discord.js').PartialGuildMember} member
+ */
+async function handleLeave({ guild, id: openerId }) {
+  if (!getConnectionStatus()) return
+  for (const { id } of await Ticket.find({ guildId: guild.id, openerId, status: 'open' })) {
+    await withTicket(guild, id, (ticket) => noteOpenerLeft(guild, ticket))
+  }
+}
+
+/**
+ * Plan to delete the tickets of a server 30 days after the bot left
+ * @param {string} guildId
+ */
+async function handleGuildRemoved(guildId) {
+  if (!getConnectionStatus()) return
+  const deleteAt = new Date(Date.now() + KEEP_AFTER_LEAVING_MS)
+  await Ticket.updateMany({ guildId, deleteAt: null }, { $set: { deleteAt } })
+  // Closed tickets that would be deleted later
+  await Ticket.updateMany({ guildId }, { $min: { deleteAt }, $set: { request: null } })
+}
+
+/**
+ * Keep the open tickets of a server, and catch up on what the bot missed
+ * @param {import('discord.js').Guild} guild
+ */
+async function handleGuildJoined(guild) {
+  if (!getConnectionStatus()) return
+  const isOpen = { guildId: guild.id, status: 'open' }
+  await Ticket.updateMany(isOpen, { $set: { deleteAt: null } })
+  const open = await Ticket.find(isOpen)
+  const members = await fetchMembers(guild, [...new Set(open.map(({ openerId }) => openerId))])
+  for (const { id } of open) {
+    try {
+      await withTicket(guild, id, async (ticket) => {
+        await readMissedMessages(guild, ticket, await findThread(guild, ticket))
+        if (!ticket.openerLeft && !members.has(ticket.openerId)) await noteOpenerLeft(guild, ticket)
+      })
+    } catch (error) {
+      logger.warn(
+        { guildId: guild.id, ticketId: id, error: error.message },
+        'Could not catch up on a ticket'
+      )
+    }
+  }
+}
+
+/**
+ * Catch up on threads, messages, members and servers that changed while the bot was offline
+ * @param {import('discord.js').Client} client
+ */
+async function catchUp(client) {
+  if (!getConnectionStatus()) return
+  for (const guildId of await Ticket.distinct('guildId')) {
+    const guild = client.guilds.cache.get(guildId)
+    try {
+      if (!guild) await handleGuildRemoved(guildId)
+      else if (guild.available) await handleGuildJoined(guild)
+    } catch (error) {
+      logger.warn({ guildId, error: error.message }, 'Could not catch up on tickets')
+    }
+  }
+}
+
 async function runPanelJob({ guildId, attempts }, client) {
   const guild = client.guilds.cache.get(guildId)
   if (!guild) return
@@ -783,9 +1038,20 @@ module.exports = {
   getPanelChannelProblem,
   getTranscriptChannelProblem,
   syncPanel,
+  formatDays,
   formatNumber,
+  isTicketThread,
   getStaffFilter,
   act,
   lockClosedThread,
   handleComponent,
+  handleMessage,
+  sweep,
+  startSweeping,
+  handleThreadDelete,
+  handleChannelDelete,
+  handleLeave,
+  handleGuildRemoved,
+  handleGuildJoined,
+  catchUp,
 }

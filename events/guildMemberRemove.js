@@ -8,6 +8,7 @@ module.exports = {
     const { handleLeave } = require('../utils/autorole')
     const birthday = require('../utils/birthday')
     const leveling = require('../utils/leveling')
+    const ticket = require('../utils/ticket')
     logger.info(`Member left: ${member.user.tag} (${member.user.id}) from ${member.guild.name}`)
 
     try {
@@ -34,6 +35,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: member.guild.id, userId: member.id },
         'Error planning the birthday cleanup of a leaving member'
+      )
+    }
+
+    try {
+      await ticket.handleLeave(member)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: member.guild.id, userId: member.id },
+        'Error telling staff that the member of a ticket left'
       )
     }
   },

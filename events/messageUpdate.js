@@ -1,5 +1,6 @@
 const { EmbedBuilder, Events } = require('discord.js')
 const { getLogChannelAsync, getLogMessageUpdateAsync } = require('../utils/guildSettings')
+const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
 module.exports = {
@@ -25,6 +26,8 @@ module.exports = {
 
     // Skip non-guild messages
     if (!newMessage.guild) return
+    // Tickets are private, and the log channel can have other readers
+    if (isTicketThread(newMessage.channel)) return
 
     // Skip if content is identical (e.g. embed update only)
     if (oldMessage.content === newMessage.content) return

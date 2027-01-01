@@ -1,5 +1,6 @@
 const { EmbedBuilder, Events } = require('discord.js')
 const { getLogChannelAsync, getLogMessageCreateAsync } = require('../utils/guildSettings')
+const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
 module.exports = {
@@ -24,6 +25,8 @@ module.exports = {
       logger.debug({ messageId: message.id }, 'Skipping non-guild message')
       return
     }
+    // Tickets are private, and the log channel can have other readers
+    if (isTicketThread(message.channel)) return
 
     logger.info({ guildId: message.guild.id }, 'Handling message create in guild')
 

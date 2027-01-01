@@ -9,6 +9,7 @@ module.exports = {
     const { handleGuildJoined } = require('../utils/leveling')
     const live = require('../utils/live')
     const roleMenu = require('../utils/roleMenu')
+    const ticket = require('../utils/ticket')
     logger.info(`Joined new guild: ${guild.name} (${guild.id}) with ${guild.memberCount} members`)
 
     try {
@@ -44,6 +45,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error keeping the live alerts of a new server'
+      )
+    }
+
+    try {
+      await ticket.handleGuildJoined(guild)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error keeping the tickets of a new server'
       )
     }
   },

@@ -7,6 +7,7 @@ const leveling = require('./leveling')
 const live = require('./live')
 const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
+const ticket = require('./ticket')
 
 const STEPS = [
   ['members who were in rules screening', checkWaitingMembers],
@@ -16,6 +17,7 @@ const STEPS = [
   ['birthdays', birthday.catchUp],
   ['giveaways', giveaway.catchUp],
   ['live alerts', live.catchUp],
+  ['tickets', ticket.catchUp],
 ]
 
 async function catchUp(client) {

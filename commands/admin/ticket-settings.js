@@ -18,6 +18,7 @@ const { isUsableEmoji, wasDeleted } = require('../../utils/roleMenu')
 const { runCommand } = require('../../utils/runCommand')
 const {
   UNAVAILABLE,
+  formatDays,
   getPanelChannelProblem,
   getTranscriptChannelProblem,
   syncPanel,
@@ -102,9 +103,8 @@ const typeSubcommands = {
   },
 }
 
-const describeDays = (days) => (days === 1 ? '1 day' : `${days} days`)
 const describeAutoClose = (days) =>
-  `after ${describeDays(days)} without a message, with a warning ${days === 1 ? 12 : 24} hours before`
+  `after ${formatDays(days)} without a message, with a warning ${days === 1 ? 12 : 24} hours before`
 
 /** Subcommands for the whole server. They get its ticket settings */
 const subcommands = {

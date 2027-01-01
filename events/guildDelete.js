@@ -11,6 +11,7 @@ module.exports = {
     const leveling = require('../utils/leveling')
     const live = require('../utils/live')
     const roleMenu = require('../utils/roleMenu')
+    const ticket = require('../utils/ticket')
     logger.info(`Left guild: ${guild.name} (${guild.id})`)
 
     try {
@@ -64,6 +65,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: guild.id },
         'Error planning the live alert cleanup of a server'
+      )
+    }
+
+    try {
+      await ticket.handleGuildRemoved(guild.id)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: guild.id },
+        'Error planning the ticket cleanup of a server'
       )
     }
   },
