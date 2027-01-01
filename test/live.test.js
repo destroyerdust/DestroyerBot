@@ -61,6 +61,7 @@ const {
   ChannelType,
   Client,
   Collection,
+  DiscordAPIError,
   InteractionResponseType,
   PermissionFlagsBits: Flags,
   RESTJSONErrorCodes,
@@ -168,8 +169,10 @@ const addGuild = (id, permissions = POSTING) =>
   })
 
 const discordIsDown = () => Object.assign(new Error('Service Unavailable'), { status: 503 })
-const discordError = (code, message = 'Discord said no') =>
-  Object.assign(new Error(message), { code: RESTJSONErrorCodes[code] })
+const discordError = (name, message = 'Discord said no') => {
+  const code = RESTJSONErrorCodes[name]
+  return new DiscordAPIError({ code, message }, code, 403, 'POST', 'url', {})
+}
 
 function answerDiscord() {
   const nonces = new Map()
@@ -1089,15 +1092,17 @@ test('a channel that refuses the post is skipped with a warning, once', { skip }
   assert.equal(sent.length, 0)
 })
 
-test('a permission that is refused by Discord is not tried again', { skip }, async () => {
-  await followNinja()
-  goLive()
-  sendErrors = [discordError('MissingPermissions')]
-  await check()
-  await pass(5)
-  assert.equal(sent.length, 0)
-  assert.equal(warnings.length, 1)
-})
+for (const reason of ['MissingPermissions', 'InvalidFormBodyOrContentType']) {
+  test(`a post that Discord refuses with ${reason} is not tried again`, { skip }, async () => {
+    await followNinja()
+    goLive()
+    sendErrors = [discordError(reason)]
+    await check()
+    await pass(5)
+    assert.equal(sent.length, 0)
+    assert.equal(warnings.length, 1)
+  })
+}
 
 test('a post that Discord could not take is tried again', { skip }, async () => {
   addGuild(OTHER_GUILD)

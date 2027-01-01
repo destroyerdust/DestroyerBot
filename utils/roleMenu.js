@@ -10,11 +10,8 @@ const RoleMenu = require('../models/RoleMenu')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
 const { wasDeleted } = require('./discordErrors')
+const { createGuildCleanup } = require('./guildCleanup')
 const { runInOrder } = require('./runInOrder')
-const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
-
-const JOB_TYPE = 'rolemenu-cleanup'
-const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 
 const UNAVAILABLE = 'Role menus are unavailable right now. Try again later.'
 const CANT_GIVE = "I can't give out that role. Move my role above it, or pick another."
@@ -298,45 +295,10 @@ async function syncPost(guild, menu) {
   return 'deleted'
 }
 
-/**
- * Plan to delete a server's menus 30 days after the bot left
- * @param {string} guildId
- */
-async function handleGuildRemoved(guildId) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId })
-  if (!(await RoleMenu.exists({ guildId }))) return
-  await scheduleJob({
-    type: JOB_TYPE,
-    guildId,
-    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
-  })
-}
-
-/**
- * Keep the menus of a server that the bot returned to
- * @param {string} guildId
- */
-async function handleGuildJoined(guildId) {
-  if (getConnectionStatus()) await cancelJobs({ type: JOB_TYPE, guildId })
-}
-
-/**
- * Catch up on servers the bot joined or left while it was offline
- * @param {import('discord.js').Client} client
- */
-async function catchUp(client) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
-  for (const guildId of await RoleMenu.distinct('guildId')) {
-    if (client.guilds.cache.has(guildId)) continue
-    const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
-    if (planned.length === 0) await handleGuildRemoved(guildId)
-  }
-}
-
-registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
-  if (!client.guilds.cache.has(guildId)) await RoleMenu.deleteMany({ guildId })
+const cleanup = createGuildCleanup({
+  type: 'rolemenu-cleanup',
+  findGuildIds: (filter) => RoleMenu.distinct('guildId', filter),
+  deleteData: (guildId) => RoleMenu.deleteMany({ guildId }),
 })
 
 module.exports = {
@@ -352,7 +314,5 @@ module.exports = {
   deletePost,
   publish,
   syncPost,
-  handleGuildRemoved,
-  handleGuildJoined,
-  catchUp,
+  ...cleanup,
 }
