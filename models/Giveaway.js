@@ -2,6 +2,7 @@ const mongoose = require('mongoose')
 
 const requestSchema = new mongoose.Schema(
   {
+    id: { type: String, required: true },
     action: { type: String, enum: ['start', 'end', 'cancel', 'reroll'], required: true },
     // The winner to replace, or null for all of them
     userId: { type: String, default: null },

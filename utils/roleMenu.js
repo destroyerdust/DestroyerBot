@@ -9,6 +9,7 @@ const logger = require('../logger')
 const RoleMenu = require('../models/RoleMenu')
 const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const { wasDeleted } = require('./discordErrors')
 const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -240,9 +241,6 @@ function canPostIn(guild, channel) {
   return Boolean(channel?.permissionsFor(guild.members.me)?.has(needed))
 }
 
-const wasDeleted = ({ code }) =>
-  [RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel].includes(code)
-
 /**
  * Delete the post of a menu. A post that stays behind does no harm, so problems are only logged
  * @param {import('discord.js').Guild} guild
@@ -351,7 +349,6 @@ module.exports = {
   dropDeletedRoles,
   handleClick,
   canPostIn,
-  wasDeleted,
   deletePost,
   publish,
   syncPost,
