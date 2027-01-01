@@ -1183,6 +1183,24 @@ test('the post of a server that stopped following is still finished', { skip }, 
   assert.equal(await LiveChannel.countDocuments(), 0)
 })
 
+test(
+  'a post that could not be finished is tried again after the last unfollow',
+  { skip },
+  async () => {
+    await followNinja()
+    goLive()
+    await check()
+    await removeStreamerAsync(GUILD, { platform: 'twitch', name: 'ninja' })
+    stop()
+    editErrors = [new Error('Discord is down'), new Error('Discord is down')]
+    await pass(13)
+    assert.match(edits[0].content, /has ended/)
+    await pass(1)
+    assert.equal(edits.length, 1)
+    assert.equal(await LiveChannel.countDocuments(), 0)
+  }
+)
+
 test('nothing happens while MongoDB is down', { skip }, async () => {
   await followNinja()
   requests = []
