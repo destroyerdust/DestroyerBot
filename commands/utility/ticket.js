@@ -157,7 +157,10 @@ module.exports = {
     const filter = getConnectionStatus() && (await getStaffFilter(interaction.member))
     if (!filter) return interaction.respond([])
     const typed = interaction.options.getFocused().toLowerCase()
-    const tickets = await Ticket.find({ ...filter, status: 'closed' }).sort(ORDER.closed)
+    const tickets = await Ticket.find({ ...filter, status: 'closed' })
+      .select('number openerName subject')
+      .sort(ORDER.closed)
+      .lean()
     await interaction.respond(
       tickets
         .map(({ number, openerName, subject }) => ({
