@@ -49,11 +49,33 @@ const {
   updateStreamerAsync,
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { runDueJobs } = require('../utils/scheduler')
 const GuildSettings = require('../models/GuildSettings')
 const LiveChannel = require('../models/LiveChannel')
 const LivePost = require('../models/LivePost')
+const ScheduledJob = require('../models/ScheduledJob')
+const {
+  ChannelType,
+  Client,
+  PermissionFlagsBits: Flags,
+  RESTJSONErrorCodes,
+} = require('discord.js')
 
 const GUILD = '1000'
+const OTHER_GUILD = '2000'
+const BOT = '200'
+const OWNER = '201'
+const ADMIN = '202'
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+const SECRETS = {
+  TWITCH_CLIENT_ID: 'twitch-id',
+  TWITCH_CLIENT_SECRET: 'twitch-secret',
+  KICK_CLIENT_ID: 'kick-id',
+  KICK_CLIENT_SECRET: 'kick-secret',
+  YOUTUBE_API_KEY: 'youtube-key',
+}
 const DEFAULTS = {
   enabled: false,
   channelId: null,
@@ -71,7 +93,220 @@ after(async () => {
   await mongoose.disconnect()
 })
 
+let live
+let client
+/** What Discord has: messages by ID, and the requests the bot made */
+let messages
+let sent
+let edits
+let sendErrors
+let editErrors
+/** What the platforms have */
+let accounts
+let streams
+let requests
+let failures
+let lastId = 9000
+const nextId = () => String(++lastId)
+
+/** Load the code again, as a restart does. Only MongoDB and Discord keep their state */
+function restart() {
+  for (const path of Object.keys(require.cache)) {
+    if (/utils[\\/]live(Platforms|\.js)/.test(path)) delete require.cache[path]
+  }
+  live = require('../utils/live')
+}
+
+const channelOf = (guildId) => `${guildId}5`
+const lockedOf = (guildId) => `${guildId}6`
+const otherOf = (guildId) => `${guildId}7`
+const roleOf = (guildId) => `${guildId}8`
+const memberData = (id, roles = []) => ({
+  user: { id, username: `user${id}`, bot: id === BOT },
+  roles,
+  joined_at: '2026-01-01T00:00:00.000Z',
+})
+const POSTING = Flags.ViewChannel | Flags.SendMessages | Flags.EmbedLinks
+const textChannel = (id, denied) => ({
+  id,
+  type: ChannelType.GuildText,
+  name: `channel${id}`,
+  permission_overwrites: denied ? [{ id: BOT, type: 1, allow: '0', deny: String(denied) }] : [],
+})
+const addGuild = (id, permissions = POSTING) =>
+  client.guilds._add({
+    id,
+    name: `Server ${id}`,
+    owner_id: OWNER,
+    shardId: 0,
+    channels: [
+      textChannel(channelOf(id)),
+      textChannel(lockedOf(id), Flags.EmbedLinks),
+      textChannel(otherOf(id)),
+    ],
+    roles: [
+      { id, name: '@everyone', position: 0, permissions: String(permissions) },
+      { id: roleOf(id), name: 'Streams', position: 1, permissions: '0', mentionable: true },
+      { id: `${id}9`, name: 'Quiet', position: 2, permissions: '0', mentionable: false },
+    ],
+    members: [memberData(BOT), memberData(OWNER), memberData(ADMIN)],
+  })
+
+const discordError = (code, message = 'Discord said no') =>
+  Object.assign(new Error(message), { code: RESTJSONErrorCodes[code] })
+
+function answerDiscord() {
+  const nonces = new Map()
+  const answer = (id, channelId, body) => ({
+    id,
+    channel_id: channelId,
+    author: { id: BOT },
+    content: body.content,
+  })
+  client.rest.post = async (route, { body }) => {
+    const channelId = route.split('/')[2]
+    const error = sendErrors.shift()
+    if (error) throw error
+    if (body.enforce_nonce && nonces.has(body.nonce)) {
+      return answer(nonces.get(body.nonce), channelId, body)
+    }
+    const id = nextId()
+    nonces.set(body.nonce, id)
+    sent.push({ id, channelId, ...body })
+    messages.set(id, { channelId, ...body })
+    return answer(id, channelId, body)
+  }
+  client.rest.patch = async (route, { body }) => {
+    const [, , channelId, , id] = route.split('/')
+    const error = editErrors.shift()
+    if (error) throw error
+    if (!messages.has(id)) throw discordError('UnknownMessage')
+    edits.push({ id, channelId, ...body })
+    messages.set(id, { channelId, ...body })
+    return answer(id, channelId, body)
+  }
+  client.rest.delete = async (route) => {
+    const id = route.split('/')[4]
+    const error = editErrors.shift()
+    if (error) throw error
+    if (!messages.delete(id)) throw discordError('UnknownMessage')
+  }
+}
+
+const json = (body, status = 200, headers) => Response.json(body, { status, headers })
+const iso = (date) => new Date(date).toISOString()
+/** The streams of the accounts in a request */
+const liveOf = (platform, ids) =>
+  ids.filter((id) => streams[platform][id]).map((id) => [id, streams[platform][id]])
+
+const API = {
+  'id.twitch.tv': () => json({ access_token: 'twitch-token', expires_in: 5000000 }),
+  'id.kick.com': () => json({ access_token: 'kick-token', expires_in: 5000000 }),
+  'helix/users': (query) =>
+    json({
+      data: Object.entries(accounts.twitch)
+        .filter(([id, name]) => {
+          const login = name.toLowerCase()
+          return query.getAll('login').includes(login) || query.getAll('id').includes(id)
+        })
+        .map(([id, name]) => ({ id, login: name.toLowerCase(), display_name: name })),
+    }),
+  'helix/streams': (query) =>
+    json({
+      data: liveOf('twitch', query.getAll('user_id')).map(([userId, stream]) => ({
+        id: stream.id,
+        user_id: userId,
+        type: 'live',
+        title: stream.title,
+        game_name: stream.game,
+        started_at: iso(stream.startedAt),
+        thumbnail_url: 'https://pictures.test/{width}x{height}.jpg',
+      })),
+    }),
+  'public/v1/channels': (query) =>
+    json({
+      data: Object.entries(accounts.kick)
+        .filter(
+          ([id, slug]) =>
+            query.getAll('slug').includes(slug) || query.getAll('broadcaster_user_id').includes(id)
+        )
+        .map(([id, slug]) => ({ broadcaster_user_id: Number(id), slug })),
+    }),
+  'users/livestreams': (query) =>
+    json({
+      data: liveOf('kick', query.getAll('user_id')).map(([userId, stream]) => ({
+        id: stream.id,
+        broadcaster_user: { id: Number(userId) },
+        title: stream.title,
+        category: { name: stream.game },
+        started_at: iso(stream.startedAt),
+        thumbnail: 'https://pictures.test/kick.webp',
+      })),
+    }),
+  'youtube/v3/channels': (query) =>
+    json({
+      items: Object.entries(accounts.youtube)
+        .filter(
+          ([id, name]) =>
+            query.get('forHandle') === `@${name.toLowerCase()}` ||
+            query.get('id')?.split(',').includes(id)
+        )
+        .map(([id, title]) => ({ id, snippet: { title } })),
+    }),
+  'youtube/v3/playlistItems': (query) => {
+    const stream = streams.youtube[query.get('playlistId').replace('UU', 'UC')]
+    return json({ items: stream ? [{ contentDetails: { videoId: stream.id } }] : [] })
+  },
+  'youtube/v3/videos': (query) =>
+    json({
+      items: Object.entries(streams.youtube)
+        .filter(([, { id }]) => query.get('id').split(',').includes(id))
+        .map(([channelId, stream]) => ({
+          id: stream.id,
+          snippet: {
+            channelId,
+            title: stream.title,
+            liveBroadcastContent: stream.broadcast ?? 'live',
+            thumbnails: {},
+          },
+          contentDetails: stream.isPremiere ? {} : { duration: 'P0D' },
+          liveStreamingDetails: { actualStartTime: iso(stream.startedAt) },
+        })),
+    }),
+}
+const HOSTS = { twitch: 'twitch.tv', kick: 'kick.com', youtube: 'googleapis.com' }
+
+globalThis.fetch = async (url) => {
+  const { hostname, searchParams } = new URL(url)
+  requests.push(String(url))
+  const platform = Object.keys(HOSTS).find((key) => hostname.endsWith(HOSTS[key]))
+  const failure = failures[platform]?.(String(url))
+  if (failure) return failure
+  return Object.entries(API).find(([part]) => String(url).includes(part))[1](searchParams)
+}
+const requestsTo = (part) => requests.filter((url) => url.includes(part))
+
 beforeEach(async () => {
+  Object.assign(process.env, SECRETS)
+  delete process.env.YOUTUBE_MAX_CHANNELS
+  client = new Client({ intents: [] })
+  client.user = { id: BOT }
+  messages = new Map()
+  sent = []
+  edits = []
+  sendErrors = []
+  editErrors = []
+  accounts = {
+    twitch: { 11: 'Ninja', 12: 'Shroud' },
+    kick: { 21: 'xqc' },
+    youtube: { UCaaaaaaaaaaaaaaaaaaaaaa: 'Chess' },
+  }
+  streams = { twitch: {}, kick: {}, youtube: {} }
+  requests = []
+  failures = {}
+  addGuild(GUILD)
+  answerDiscord()
+  restart()
   mock.timers.reset()
   mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-06-15T12:00:00Z') })
   warnings = []
@@ -198,4 +433,812 @@ test('a post is stored once per server and stream, and can expire', { skip }, as
   assert.deepEqual(unique.key, { guildId: 1, liveChannelId: 1, streamId: 1 })
   assert.equal(unique.unique, true)
   assert.deepEqual([expiry.key, expiry.expireAfterSeconds], [{ deleteAt: 1 }, 0])
+})
+
+async function whileMongoIsDown(run) {
+  Object.defineProperty(mongoose.connection, 'readyState', { get: () => 0, configurable: true })
+  try {
+    return await run()
+  } finally {
+    delete mongoose.connection.readyState
+  }
+}
+const YOUTUBE_ID = 'UCaaaaaaaaaaaaaaaaaaaaaa'
+const minutes = (count) => mock.timers.tick(count * MINUTE)
+const check = (platform = 'twitch') => live.checkPlatform(client, platform)
+/** Let time pass with a check every minute */
+async function pass(count, platform) {
+  for (let i = 0; i < count; i++) {
+    minutes(1)
+    await check(platform)
+  }
+}
+const turnOn = (changes, guildId = GUILD) =>
+  updateLiveAsync(guildId, { enabled: true, channelId: channelOf(guildId), ...changes })
+function goLive(id = '11', extra = {}, platform = 'twitch') {
+  const stream = { id: `stream${nextId()}`, title: 'Ranked', game: 'Chess', startedAt: Date.now() }
+  return (streams[platform][id] = { ...stream, ...extra })
+}
+function stop(id = '11', platform = 'twitch') {
+  delete streams[platform][id]
+}
+/** A server that follows Ninja, and was already checked once */
+async function followNinja(changes) {
+  await turnOn(changes)
+  await follow('ninja')
+  await check()
+  minutes(1)
+}
+const findChannel = (name = 'ninja', platform = 'twitch') =>
+  LiveChannel.findOne({ platform, names: name })
+const posts = () => LivePost.find().lean()
+const contents = () => sent.map(({ content }) => content)
+
+test('a stream that starts is posted once, with everything about it', { skip }, async () => {
+  await followNinja()
+  assert.deepEqual(sent, [])
+  const { id, startedAt } = goLive()
+  await check()
+  await pass(30)
+  assert.equal(sent.length, 1)
+  const [{ channelId, content, embeds, components, allowed_mentions }] = sent
+  assert.equal(channelId, channelOf(GUILD))
+  assert.equal(content, 'Ninja is live on Twitch!')
+  assert.deepEqual(allowed_mentions, { parse: [] })
+  const [embed] = embeds
+  assert.equal(embed.title, 'Ranked')
+  assert.equal(embed.url, 'https://www.twitch.tv/ninja')
+  assert.equal(embed.author.name, 'Ninja is live on Twitch')
+  assert.equal(embed.image.url, `https://pictures.test/1280x720.jpg?stream=${id}`)
+  assert.deepEqual(
+    embed.fields.map(({ value }) => value),
+    ['Chess', `<t:${Math.floor(startedAt / 1000)}:R>`]
+  )
+  const [button] = components[0].components
+  assert.deepEqual([button.label, button.style, button.url], ['Watch', 5, embed.url])
+  assert.deepEqual([edits, warnings, errors], [[], [], []])
+})
+
+test('the other platforms post too', { skip }, async () => {
+  await turnOn()
+  await follow('xqc', { platform: 'kick' })
+  await follow('@chess', { platform: 'youtube' })
+  await check('kick')
+  await check('youtube')
+  minutes(1)
+  goLive('21', {}, 'kick')
+  goLive(YOUTUBE_ID, {}, 'youtube')
+  await check('kick')
+  await check('youtube')
+  assert.deepEqual(contents(), ['xqc is live on Kick!', 'Chess is live on YouTube!'])
+  assert.deepEqual(
+    sent.map(({ embeds }) => embeds[0].url),
+    ['https://kick.com/xqc', `https://www.youtube.com/channel/${YOUTUBE_ID}/live`]
+  )
+  // YouTube has no game and this sample has no picture
+  assert.equal(sent[1].embeds[0].fields.length, 1)
+  assert.equal(sent[1].embeds[0].image, undefined)
+})
+
+test('a youtube Premiere or a scheduled stream is not posted', { skip }, async () => {
+  await turnOn()
+  await follow('@chess', { platform: 'youtube' })
+  await check('youtube')
+  const stream = goLive(YOUTUBE_ID, { broadcast: 'upcoming' }, 'youtube')
+  await pass(5, 'youtube')
+  Object.assign(stream, { broadcast: 'live', isPremiere: true })
+  await pass(5, 'youtube')
+  assert.equal(sent.length, 0)
+  Object.assign(stream, { isPremiere: false, startedAt: Date.now() })
+  await pass(5, 'youtube')
+  assert.equal(sent.length, 1)
+})
+
+test('the message and the ping can be set, and a title pings nobody', { skip }, async () => {
+  const message = '{streamer} {title} {game} {platform} {url} {other}'
+  await followNinja({ message, roleId: roleOf(GUILD) })
+  goLive('11', { title: '@everyone <@1> {game}' })
+  await check()
+  const [{ content, allowed_mentions }] = sent
+  assert.equal(
+    content,
+    `<@&${roleOf(GUILD)}> Ninja @everyone <@1> {game} Chess Twitch https://www.twitch.tv/ninja {other}`
+  )
+  assert.deepEqual(allowed_mentions, { roles: [roleOf(GUILD)] })
+})
+
+test('a long message is cut to what Discord allows', { skip }, async () => {
+  await followNinja({ message: '{title}'.repeat(100) })
+  goLive('11', { title: 'x'.repeat(300), game: '' })
+  await check()
+  assert.equal(sent[0].content.length, 2000)
+  assert.equal(sent[0].embeds[0].title.length, 256)
+})
+
+test('a streamer can have their own channel, message and role', { skip }, async () => {
+  await turnOn({ roleId: `${GUILD}9` })
+  await follow('ninja')
+  const own = { channelId: otherOf(GUILD), message: 'Own', roleId: roleOf(GUILD) }
+  await follow('shroud', own)
+  await check()
+  goLive('11')
+  goLive('12')
+  await check()
+  const byChannel = Object.fromEntries(sent.map((post) => [post.channelId, post]))
+  assert.equal(byChannel[otherOf(GUILD)].content, `<@&${roleOf(GUILD)}> Own`)
+  assert.deepEqual(byChannel[otherOf(GUILD)].allowed_mentions.roles, [roleOf(GUILD)])
+  assert.deepEqual(byChannel[channelOf(GUILD)].allowed_mentions.roles, [`${GUILD}9`])
+})
+
+test('30 servers that follow one streamer cost one check', { skip }, async () => {
+  for (let i = 0; i < 30; i++) {
+    const id = String(3000 + i * 10)
+    addGuild(id)
+    await turnOn({}, id)
+    await follow('ninja', {}, id)
+  }
+  await check()
+  assert.equal(requestsTo('users?login').length, 1)
+  assert.equal(await LiveChannel.countDocuments(), 1)
+  minutes(1)
+  goLive()
+  requests = []
+  await check()
+  assert.equal(requests.length, 1)
+  assert.equal(sent.length, 30)
+  assert.equal(new Set(sent.map(({ channelId }) => channelId)).size, 30)
+})
+
+test('many streamers are checked 100 at a time', { skip }, async () => {
+  for (let server = 0; server < 6; server++) {
+    const guildId = String(3000 + server * 10)
+    addGuild(guildId)
+    await turnOn({}, guildId)
+    for (let i = 0; i < 25; i++) {
+      const id = 1000 + server * 25 + i
+      accounts.twitch[id] = `streamer${id}`
+      await follow(`streamer${id}`, {}, guildId)
+    }
+  }
+  await check()
+  requests = []
+  minutes(1)
+  goLive('1149')
+  await check()
+  assert.equal(requests.length, 2)
+  assert.deepEqual(contents(), ['streamer1149 is live on Twitch!'])
+})
+
+test('a server with alerts off gets none, and costs no checks', { skip }, async () => {
+  addGuild(OTHER_GUILD)
+  await updateLiveAsync(GUILD, { channelId: channelOf(GUILD) })
+  await follow('shroud')
+  await turnOn({}, OTHER_GUILD)
+  await follow('ninja', {}, OTHER_GUILD)
+  await check()
+  goLive('11')
+  goLive('12')
+  await check()
+  assert.deepEqual(
+    sent.map(({ channelId }) => channelId),
+    [channelOf(OTHER_GUILD)]
+  )
+  assert.ok(requestsTo('helix/streams').every((url) => !url.includes('user_id=12')))
+})
+
+test(
+  'a stream from before the alerts were turned on is posted only if it is new',
+  { skip },
+  async () => {
+    await follow('ninja')
+    await follow('shroud')
+    await updateLiveAsync(GUILD, { channelId: channelOf(GUILD) })
+    await check()
+    await turnOn()
+    await check()
+    await updateLiveAsync(GUILD, { enabled: false })
+    await check()
+    goLive('11')
+    minutes(5)
+    goLive('12')
+    minutes(6)
+    await turnOn()
+    await pass(2)
+    assert.deepEqual(contents(), ['Shroud is live on Twitch!'])
+  }
+)
+
+test(
+  'a streamer who is already live is posted only in the first 10 minutes',
+  { skip },
+  async () => {
+    await turnOn()
+    goLive('11', { startedAt: Date.now() - 11 * MINUTE })
+    goLive('12', { startedAt: Date.now() - 9 * MINUTE })
+    await follow('ninja')
+    await follow('shroud')
+    await check()
+    await pass(5)
+    assert.deepEqual(contents(), ['Shroud is live on Twitch!'])
+  }
+)
+
+test('a server that follows a streamer late gets no post of an old stream', { skip }, async () => {
+  addGuild(OTHER_GUILD)
+  await followNinja()
+  goLive()
+  await check()
+  await turnOn({}, OTHER_GUILD)
+  minutes(5)
+  await follow('ninja', {}, OTHER_GUILD)
+  await check()
+  assert.equal(sent.length, 2)
+  const third = '2010'
+  addGuild(third)
+  await turnOn({}, third)
+  minutes(6)
+  await follow('ninja', {}, third)
+  await check()
+  assert.equal(sent.length, 2)
+})
+
+test('a stream that drops and returns keeps its post, also with a new ID', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  await pass(20)
+  stop()
+  await pass(9)
+  goLive('11', { id: 'another' })
+  await pass(60)
+  assert.equal(sent.length, 1)
+  assert.equal(edits.length, 0)
+  stop()
+  await pass(12)
+  assert.equal(edits.length, 1)
+  assert.match(edits[0].content, /has ended/)
+})
+
+test('a finished stream says so, with its length, and pings nobody', { skip }, async () => {
+  await followNinja({ roleId: roleOf(GUILD) })
+  goLive()
+  await check()
+  await pass(124)
+  stop()
+  await pass(10)
+  assert.equal(edits.length, 0)
+  await pass(1)
+  assert.equal(edits.length, 1)
+  const [{ id, content, embeds, components, allowed_mentions }] = edits
+  assert.equal(id, sent[0].id)
+  assert.equal(content, "Ninja's stream on Twitch has ended. It was live for 2h 5m.")
+  assert.equal(embeds[0].title, 'Ranked')
+  assert.deepEqual(components, [])
+  assert.deepEqual(allowed_mentions, { parse: [] })
+  const [post] = await posts()
+  assert.equal(post.deleteAt.getTime(), Date.now() + 7 * DAY)
+  await pass(20)
+  assert.equal(edits.length, 1)
+})
+
+test('a finished post can be deleted instead', { skip }, async () => {
+  await followNinja({ onEnd: 'delete' })
+  goLive()
+  await check()
+  assert.equal(messages.size, 1)
+  stop()
+  await pass(12)
+  assert.equal(messages.size, 0)
+  assert.equal(edits.length, 0)
+})
+
+test('the next stream gets a new post', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  stop()
+  await pass(12)
+  goLive()
+  await pass(3)
+  assert.equal(sent.length, 2)
+  assert.equal(edits.length, 1)
+})
+
+test('a new stream after a long break ends the old one', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  minutes(5)
+  await check()
+  restart()
+  minutes(180)
+  goLive()
+  await check()
+  assert.equal(sent.length, 2)
+  // Nobody knows when the first one ended
+  assert.deepEqual(
+    edits.map(({ id, content }) => [id, content]),
+    [[sent[0].id, "Ninja's stream on Twitch has ended."]]
+  )
+})
+
+test(
+  'a stream that began right after the 10 minutes shows the length of the old one',
+  { skip },
+  async () => {
+    await followNinja()
+    goLive()
+    await check()
+    await pass(30)
+    stop()
+    await pass(10)
+    minutes(0.5)
+    goLive()
+    minutes(0.5)
+    await check()
+    assert.equal(sent.length, 2)
+    assert.equal(edits[0].content, "Ninja's stream on Twitch has ended. It was live for 31m.")
+  }
+)
+
+test('a stream that ended while the bot was down shows no length', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  stop()
+  restart()
+  minutes(300)
+  await pass(12)
+  assert.equal(edits[0].content, "Ninja's stream on Twitch has ended.")
+})
+
+test('a restart after the state was saved still posts, and only once', { skip }, async () => {
+  await followNinja()
+  const { id } = goLive()
+  // What a crash between saving the state and posting leaves behind
+  const create = LivePost.create
+  LivePost.create = async () => {
+    throw new Error('crash')
+  }
+  await check()
+  LivePost.create = create
+  assert.equal((await findChannel()).streamId, id)
+  assert.equal(sent.length, 0)
+  restart()
+  minutes(3)
+  await pass(5)
+  assert.equal(sent.length, 1)
+  restart()
+  await pass(5)
+  assert.equal(sent.length, 1)
+})
+
+test(
+  'a restart right after posting, before it was stored, does not post again',
+  { skip },
+  async () => {
+    await followNinja()
+    goLive()
+    await check()
+    await LivePost.updateMany({}, { messageId: null })
+    restart()
+    minutes(1)
+    await check()
+    // Discord recognises the nonce and answers with the first post
+    assert.equal(sent.length, 1)
+    assert.equal((await posts())[0].messageId, sent[0].id)
+  }
+)
+
+test('an old post that was never confirmed is not sent again', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  await LivePost.updateMany({}, { messageId: null })
+  assert.equal(sent.length, 1)
+  client.rest.post = () => assert.fail('sent again')
+  restart()
+  minutes(4)
+  await check()
+  assert.deepEqual(warnings, [])
+})
+
+test('a stream that began during an outage of the platform is still posted', { skip }, async () => {
+  await followNinja()
+  failures.twitch = () => json({}, 503)
+  goLive()
+  await pass(60)
+  assert.equal(sent.length, 0)
+  delete failures.twitch
+  await pass(31)
+  assert.equal(sent.length, 1)
+})
+
+test(
+  'a platform that fails never ends a stream, and is asked less and less',
+  { skip },
+  async () => {
+    await followNinja()
+    goLive()
+    await check()
+    failures.twitch = () => json({}, 500)
+    requests = []
+    await pass(180)
+    assert.equal(edits.length, 0)
+    assert.equal((await findChannel()).status, 'live')
+    // 1, 2, 4, 8 and 16 minutes, then every half hour
+    assert.ok(requests.length >= 8 && requests.length <= 12, `${requests.length} requests`)
+    delete failures.twitch
+    await pass(31)
+    requests = []
+    await pass(5)
+    assert.equal(requestsTo('helix/streams').length, 5)
+  }
+)
+
+test('one platform failing does not stop the others', { skip }, async () => {
+  await turnOn()
+  await follow('ninja')
+  await follow('xqc', { platform: 'kick' })
+  failures.twitch = () => {
+    throw new TypeError('fetch failed')
+  }
+  await check('twitch')
+  await check('kick')
+  minutes(1)
+  goLive('21', {}, 'kick')
+  await check('twitch')
+  await check('kick')
+  assert.deepEqual(contents(), ['xqc is live on Kick!'])
+})
+
+test('after a 429 the bot waits as long as it is told', { skip }, async () => {
+  await followNinja()
+  failures.twitch = () => json({}, 429, { 'Retry-After': '600' })
+  requests = []
+  await check()
+  await pass(9)
+  assert.equal(requests.length, 1)
+  delete failures.twitch
+  await pass(1)
+  assert.equal(requests.length, 2)
+})
+
+test('an expired token is renewed without missing a check', { skip }, async () => {
+  await followNinja()
+  let refused = 0
+  failures.twitch = (url) =>
+    url.includes('helix/streams') && refused++ === 0 ? json({}, 401) : undefined
+  goLive()
+  await check()
+  assert.equal(sent.length, 1)
+  assert.equal(requestsTo('oauth2/token').length, 2)
+  assert.deepEqual(warnings, [])
+})
+
+test('youtube stops for the day at its daily limit', { skip }, async () => {
+  await turnOn()
+  await follow('@chess', { platform: 'youtube' })
+  await check('youtube')
+  failures.youtube = () => json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, 403)
+  minutes(5)
+  await check('youtube')
+  requests = []
+  // It is 5 AM in California
+  for (let hour = 0; hour < 18; hour++) {
+    mock.timers.tick(HOUR)
+    await check('youtube')
+  }
+  assert.equal(requests.length, 0)
+  delete failures.youtube
+  mock.timers.tick(HOUR)
+  goLive(YOUTUBE_ID, {}, 'youtube')
+  await check('youtube')
+  assert.equal(sent.length, 1)
+})
+
+test('no key, token or link reaches the logs', { skip }, async () => {
+  await turnOn()
+  await follow('ninja')
+  await follow('xqc', { platform: 'kick' })
+  await follow('@chess', { platform: 'youtube' })
+  const broken = [
+    (url) => {
+      throw new TypeError(`fetch failed for ${url} kick-secret twitch-secret`)
+    },
+    (url) => json({ url, token: 'twitch-token kick-token youtube-key' }, 401),
+    () => new Response('kick-token <html>'),
+    () => json({ data: null, items: [{}] }),
+  ]
+  for (const answer of broken) {
+    failures = { twitch: answer, kick: answer, youtube: answer }
+    restart()
+    for (const platform of ['twitch', 'kick', 'youtube']) await check(platform)
+  }
+  const text = logged.join('\n')
+  assert.ok(warnings.length >= 10)
+  assert.doesNotMatch(text, /twitch-secret|kick-secret|youtube-key|twitch-token|kick-token|https?:/)
+})
+
+test('a changed title or game updates the post, at most every 5 minutes', { skip }, async () => {
+  await followNinja({ message: '{title}' })
+  const stream = goLive()
+  await check()
+  stream.title = 'Second'
+  await pass(4)
+  assert.equal(edits.length, 0)
+  await pass(1)
+  assert.equal(edits.length, 1)
+  assert.equal(edits[0].content, 'Second')
+  assert.equal(edits[0].embeds[0].title, 'Second')
+  stream.game = 'Go'
+  await pass(4)
+  stream.title = 'Third'
+  await pass(1)
+  assert.equal(edits.length, 2)
+  assert.equal(edits[1].embeds[0].fields[0].value, 'Go')
+  assert.equal(edits[1].content, 'Third')
+  await pass(20)
+  assert.equal(edits.length, 2)
+})
+
+test('a post that was deleted by hand stays gone', { skip }, async () => {
+  await followNinja()
+  const stream = goLive()
+  await check()
+  messages.clear()
+  stream.title = 'Second'
+  await pass(20)
+  stream.title = 'Third'
+  await pass(20)
+  stop()
+  await pass(12)
+  assert.equal(sent.length, 1)
+  assert.equal(edits.length, 0)
+  assert.deepEqual(warnings, [])
+})
+
+test('a channel that refuses the post is skipped with a warning, once', { skip }, async () => {
+  for (const channelId of ['404', lockedOf(GUILD)]) {
+    await LiveChannel.deleteMany()
+    await updateLiveAsync(GUILD, { streamers: [] })
+    await followNinja({ channelId })
+    goLive()
+    warnings = []
+    await check()
+    await pass(3)
+    stop()
+    await pass(12)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /the channel (was deleted|doesn't let me post)/)
+  }
+  assert.equal(sent.length, 0)
+})
+
+test('a permission that is refused by Discord is not tried again', { skip }, async () => {
+  await followNinja()
+  goLive()
+  sendErrors = [discordError('MissingPermissions')]
+  await check()
+  await pass(5)
+  assert.equal(sent.length, 0)
+  assert.equal(warnings.length, 1)
+})
+
+test('a post that Discord could not take is tried again', { skip }, async () => {
+  addGuild(OTHER_GUILD)
+  await turnOn({}, OTHER_GUILD)
+  await follow('ninja', {}, OTHER_GUILD)
+  await followNinja()
+  goLive()
+  sendErrors = [new Error('Discord is down')]
+  await check()
+  // The other server is not affected
+  assert.equal(sent.length, 1)
+  await pass(5)
+  assert.equal(sent.length, 2)
+  assert.equal(new Set(sent.map(({ channelId }) => channelId)).size, 2)
+})
+
+test('a deleted role is left out of the post', { skip }, async () => {
+  await followNinja({ roleId: '404' })
+  goLive()
+  await check()
+  assert.equal(sent[0].content, 'Ninja is live on Twitch!')
+  assert.deepEqual(sent[0].allowed_mentions, { parse: [] })
+  assert.equal(warnings.length, 1)
+})
+
+test('an edit that Discord could not take is tried again', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  stop()
+  await pass(10)
+  editErrors = [new Error('Discord is down')]
+  await pass(1)
+  assert.equal(edits.length, 0)
+  await pass(1)
+  assert.equal(edits.length, 1)
+  assert.match(edits[0].content, /It was live for 1m/)
+})
+
+test('a server in a Discord outage gets its post afterwards', { skip }, async () => {
+  await followNinja()
+  const guild = client.guilds.cache.get(GUILD)
+  guild.available = false
+  goLive()
+  await check()
+  assert.equal(sent.length, 0)
+  guild.available = true
+  await pass(1)
+  assert.equal(sent.length, 1)
+})
+
+test('a server that the bot left gets nothing and costs nothing', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  client.guilds.cache.delete(GUILD)
+  stop()
+  await pass(12)
+  assert.equal(edits.length, 0)
+  assert.ok((await posts())[0].deleteAt)
+  requests = []
+  await pass(2)
+  assert.deepEqual(requests, [])
+  assert.equal(await LiveChannel.countDocuments(), 0)
+})
+
+test('the post of a server that stopped following is still finished', { skip }, async () => {
+  await followNinja()
+  goLive()
+  await check()
+  await removeStreamerAsync(GUILD, { platform: 'twitch', name: 'ninja' })
+  await pass(5)
+  assert.equal((await findChannel()).status, 'live')
+  stop()
+  await pass(12)
+  assert.match(edits[0].content, /has ended/)
+  await pass(1)
+  assert.equal(await LiveChannel.countDocuments(), 0)
+})
+
+test('nothing happens while MongoDB is down', { skip }, async () => {
+  await followNinja()
+  requests = []
+  await whileMongoIsDown(async () => {
+    await check()
+    await live.catchUp(client)
+  })
+  assert.deepEqual([requests, warnings], [[], []])
+})
+
+test(
+  'a name that does not exist is asked about again later, not every minute',
+  { skip },
+  async () => {
+    await turnOn()
+    await follow('nobody')
+    await check()
+    assert.equal((await findChannel('nobody')).problem, 'notFound')
+    requests = []
+    await pass(58)
+    assert.equal(requestsTo('users?login').length, 0)
+    accounts.twitch[13] = 'Nobody'
+    await pass(2)
+    const channel = await findChannel('nobody')
+    assert.deepEqual([channel.problem, channel.platformId, channel.name], [null, '13', 'Nobody'])
+  }
+)
+
+test('a renamed streamer is still followed, under the new name', { skip }, async () => {
+  await followNinja()
+  accounts.twitch[11] = 'NewNinja'
+  await pass(61)
+  goLive()
+  await pass(1)
+  assert.equal(sent[0].content, 'NewNinja is live on Twitch!')
+  assert.equal(sent[0].embeds[0].url, 'https://www.twitch.tv/newninja')
+  addGuild(OTHER_GUILD)
+  await turnOn({}, OTHER_GUILD)
+  await follow('newninja', {}, OTHER_GUILD)
+  await pass(1)
+  assert.equal(await LiveChannel.countDocuments(), 1)
+  assert.deepEqual([...(await findChannel()).names], ['ninja', 'newninja'])
+  assert.equal(sent.length, 2)
+})
+
+test('an account that is gone is noted, until it is back', { skip }, async () => {
+  await followNinja()
+  const account = accounts.twitch[11]
+  delete accounts.twitch[11]
+  await pass(61)
+  const since = (await findChannel()).failingSince
+  assert.ok(since)
+  await pass(120)
+  assert.deepEqual((await findChannel()).failingSince, since)
+  accounts.twitch[11] = account
+  await pass(61)
+  assert.equal((await findChannel()).failingSince, null)
+})
+
+test('a platform without keys is noted, and works once it has them', { skip }, async () => {
+  await turnOn()
+  await follow('ninja')
+  await check()
+  delete process.env.TWITCH_CLIENT_ID
+  await follow('shroud')
+  requests = []
+  await pass(2)
+  assert.deepEqual(requests, [])
+  assert.equal((await findChannel()).problem, 'notSetUp')
+  assert.equal((await findChannel('shroud')).problem, 'notSetUp')
+  process.env.TWITCH_CLIENT_ID = SECRETS.TWITCH_CLIENT_ID
+  await pass(1)
+  goLive('11')
+  goLive('12')
+  await pass(1)
+  assert.equal(sent.length, 2)
+})
+
+test('youtube follows only as many channels as it may', { skip }, async () => {
+  process.env.YOUTUBE_MAX_CHANNELS = '1'
+  accounts.youtube.UCbbbbbbbbbbbbbbbbbbbbbb = 'Go'
+  await turnOn()
+  await follow('@chess', { platform: 'youtube' })
+  await check('youtube')
+  await follow('@go', { platform: 'youtube' })
+  await follow(YOUTUBE_ID, { platform: 'youtube' })
+  await check('youtube')
+  assert.equal((await findChannel('@go', 'youtube')).problem, 'limit')
+  // The ID leads to a channel that is already followed
+  assert.equal((await findChannel(YOUTUBE_ID, 'youtube')).problem, null)
+  requests = []
+  await pass(3, 'youtube')
+  assert.equal(requestsTo('forHandle').length, 0)
+  for (const name of ['@chess', YOUTUBE_ID]) {
+    await removeStreamerAsync(GUILD, { platform: 'youtube', name })
+  }
+  await pass(1, 'youtube')
+  const channel = await findChannel('@go', 'youtube')
+  assert.deepEqual([channel.problem, channel.platformId], [null, 'UCbbbbbbbbbbbbbbbbbbbbbb'])
+})
+
+const jobs = () => ScheduledJob.find({ type: 'live-cleanup' })
+
+test('the live settings are deleted 30 days after the bot left', { skip }, async () => {
+  await turnOn()
+  await follow('ninja')
+  await updateLiveAsync(OTHER_GUILD, { enabled: true })
+  const guild = client.guilds.cache.get(GUILD)
+  client.guilds.cache.delete(GUILD)
+  await live.handleGuildRemoved(GUILD)
+  const [job] = await jobs()
+  assert.equal(job.runAt.getTime(), Date.now() + 30 * DAY)
+  mock.timers.tick(30 * DAY)
+  client.guilds.cache.set(GUILD, guild)
+  await runDueJobs(client)
+  assert.equal((await names()).length, 1)
+
+  client.guilds.cache.delete(GUILD)
+  await live.handleGuildRemoved(GUILD)
+  mock.timers.tick(30 * DAY)
+  await runDueJobs(client)
+  assert.deepEqual(await getLiveAsync(GUILD), DEFAULTS)
+  assert.equal((await getLiveAsync(OTHER_GUILD)).enabled, true)
+})
+
+test('the live settings are kept if the bot returns', { skip }, async () => {
+  await turnOn()
+  client.guilds.cache.delete(GUILD)
+  await live.catchUp(client)
+  await live.catchUp(client)
+  assert.equal((await jobs()).length, 1)
+  await live.handleGuildJoined(GUILD)
+  assert.equal((await jobs()).length, 0)
+  await live.catchUp(client)
+  addGuild(GUILD)
+  await live.catchUp(client)
+  assert.equal((await jobs()).length, 0)
 })

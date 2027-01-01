@@ -55,7 +55,9 @@ module.exports = {
           title: stream.title,
           game: stream.game_name,
           // The link is the same for every stream, so Discord would show the picture of an old one
-          imageUrl: `${stream.thumbnail_url.replace('{width}x{height}', '1280x720')}?stream=${stream.id}`,
+          imageUrl:
+            stream.thumbnail_url &&
+            `${stream.thumbnail_url.replace('{width}x{height}', '1280x720')}?stream=${stream.id}`,
           startedAt: new Date(stream.started_at),
         },
       ])
