@@ -122,6 +122,21 @@ test('a web request is checked again with the roles of this moment', { skip }, a
   assert.equal(await doOnWeb(ticket, 'claim', MANAGER), null)
 })
 
+test('a web request that a Discord action overtakes is dropped', { skip }, async () => {
+  await setUp()
+  const ticket = await openTicket()
+  await askOnWeb(ticket, 'close')
+  // The bot has read the request and asks Discord about the person, when someone else is faster
+  bot.refuse = async (call) => {
+    if (!call.startsWith('get /guilds')) return
+    bot.refuse = () => {}
+    await Ticket.updateOne({ _id: ticket.id }, { $set: { request: null } })
+  }
+  await runDueJobs(bot.client)
+  const { status, problem } = await load(ticket)
+  assert.deepEqual([status, problem], ['open', null])
+})
+
 test('a refused web request leaves its reason as plain text', { skip }, async () => {
   await setUp({ transcriptChannelId: LOCKED })
   const ticket = await openTicket()

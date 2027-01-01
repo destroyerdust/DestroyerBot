@@ -240,10 +240,12 @@ const actions = {
  * @param {'discord'|'web'} options.via
  * @param {string} [options.reason] - For `close`
  * @param {string|null} [options.userId] - For `add` and `remove`
+ * @param {string} [options.requestId] - Do nothing if this is no longer the request on the ticket
  * @returns {Promise<{answer?: string, problem?: string, isClosed?: boolean}>}
  */
-function act(guild, ticketId, action, { member, via, reason = '', userId = null }) {
+function act(guild, ticketId, action, { member, via, reason = '', userId = null, requestId }) {
   return withTicket(guild, ticketId, async (ticket) => {
+    if (requestId && ticket.request?.id !== requestId) return
     const type = await findType(guild.id, ticket.typeId)
     const { isOpener, isStaff } = getAccess({ ticket, type, member })
     if (!isStaff && !(action === 'close' && isOpener)) return { problem: NOT_STAFF }

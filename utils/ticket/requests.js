@@ -22,7 +22,7 @@ async function runRequest({ guildId, attempts, data: { ticketId } }, client) {
     // Asked from Discord, because they can lose the role after the web panel checked it
     const member = await fetchMember(guild, by.id)
     result = member
-      ? await act(guild, ticketId, action, { member, via: 'web', reason, userId })
+      ? await act(guild, ticketId, action, { member, via: 'web', reason, userId, requestId: id })
       : { problem: NOT_STAFF }
   } catch (error) {
     if (attempts < MAX_RUNS) throw error
