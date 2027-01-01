@@ -545,6 +545,12 @@ const clicks = {
       if (error.code === DUPLICATE_KEY) return askToLeave(giveaway)
       throw error
     }
+    // It may have ended since it was read, and then nothing would update or count this entry
+    const { status } = await Giveaway.findById(giveaway._id, 'status')
+    if (!OPEN.includes(status)) {
+      await GiveawayEntry.deleteOne(ids)
+      return { content: ENDED }
+    }
     updateCountSoon(interaction.guild, giveaway.id)
     return { content: "You're in this giveaway. Good luck!" }
   },
