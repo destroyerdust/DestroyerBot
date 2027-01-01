@@ -682,10 +682,27 @@ test('a channel where the bot cannot post is refused, and nothing is kept', { sk
   assert.equal(posts.size, 0)
 })
 
-test('a start that fails because Discord is down leaves nothing behind', { skip }, async () => {
+test('a start that Discord does not answer is tried again, and posted once', { skip }, async () => {
+  const { post } = client.rest
+  let isLost = true
+  client.rest.post = async (route, options) => {
+    const answer = await post(route, options)
+    if (!isLost || route !== `/channels/${CHAT}/messages`) return answer
+    isLost = false
+    throw new Error('socket hang up')
+  }
+  assert.equal(
+    await say('giveaway start', { prize: 'Key', duration: '1d' }),
+    "Discord didn't answer. I keep trying to post this giveaway, so don't start it again."
+  )
   refuse = (call) => call.startsWith('post /channels') && new Error('Service Unavailable')
-  assert.equal(await say('giveaway start', { prize: 'Key', duration: '1d' }), UNAVAILABLE)
-  assert.equal(await Giveaway.countDocuments(), 0)
+  await checkAt(NOW + 60 * 1000)
+  assert.equal((await Giveaway.findOne()).status, 'starting')
+  refuse = noop
+  await checkAt(NOW + 2 * 60 * 1000)
+  const { status, messageId } = await Giveaway.findOne()
+  assert.equal(status, 'active')
+  assert.deepEqual([...posts.keys()], [messageId])
 })
 
 test('only managers and host roles run giveaways', { skip }, async () => {

@@ -37,6 +37,8 @@ const POST_PERMISSIONS = [
 ]
 
 const UNAVAILABLE = 'Giveaways are unavailable right now. Try again later.'
+const STILL_STARTING =
+  "Discord didn't answer. I keep trying to post this giveaway, so don't start it again."
 const NOT_A_HOST = "You don't have permission to run giveaways."
 const ENDED = 'This giveaway has ended.'
 const NO_WINNER = 'No valid entries, so there is no winner.'
@@ -222,11 +224,10 @@ function start(guild, giveawayId) {
         enforceNonce: true,
       })
     } catch (error) {
-      const isFinal = isRefusal(error)
+      // Discord may have the post, so the giveaway stays and the start is tried again
+      if (!isRefusal(error)) throw error
       const problem = cantPostIn(giveaway.channelId)
-      // A start from the web panel is tried again
-      if (isFinal || !giveaway.request) await refuse(guild, giveaway, problem)
-      if (!isFinal) throw error
+      await refuse(guild, giveaway, problem)
       logger.warn({ guildId: guild.id, giveawayId, error: error.message }, 'Giveaway not posted')
       return { problem }
     }
@@ -244,8 +245,12 @@ function start(guild, giveawayId) {
  */
 async function create(guild, fields) {
   const deleteAt = new Date(fields.endsAt.getTime() + KEEP_MS)
-  const { id } = await Giveaway.create({ ...fields, guildId: guild.id, deleteAt })
-  return start(guild, id)
+  const giveaway = await Giveaway.create({ ...fields, guildId: guild.id, deleteAt })
+  let result = { problem: STILL_STARTING }
+  await runOrRetry(giveaway, async () => {
+    result = await start(guild, giveaway.id)
+  })
+  return result
 }
 
 async function drawPost(guild, giveaway) {
@@ -325,7 +330,7 @@ function updatePost(guild, giveawayId) {
   })
 }
 
-/** Run a task after a saved change. If it fails, the end job finishes the work later */
+/** Run a task for a stored giveaway. If it fails, the end job finishes the work later */
 async function runOrRetry(giveaway, task) {
   try {
     await task()
