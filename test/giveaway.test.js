@@ -855,6 +855,17 @@ test('clicks and commands say so while MongoDB is down', { skip }, async () => {
   })
 })
 
+test('a click while the giveaway is being ended leaves no entry', { skip }, async (t) => {
+  const giveaway = await start()
+  const { create } = GiveawayEntry
+  t.mock.method(GiveawayEntry, 'create', async (...args) => {
+    await say('giveaway end', { giveaway: giveaway.id })
+    return create.apply(GiveawayEntry, args)
+  })
+  assert.equal(await enter(giveaway), ENDED)
+  assert.equal(await GiveawayEntry.countDocuments(), 0)
+})
+
 test('a database error during a click is answered too', { skip }, async (t) => {
   const giveaway = await start()
   t.mock.method(GiveawayEntry, 'create', async () => {
