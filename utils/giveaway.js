@@ -544,6 +544,10 @@ const askToCancel = (giveaway) =>
     giveaway
   )
 
+/** Whether people can still enter or leave. The bot may not have ended it yet */
+const acceptsClicks = (giveaway) =>
+  OPEN.includes(giveaway?.status) && giveaway.endsAt > new Date() && !drawing.has(giveaway.id)
+
 /** What each button does. They return the answer */
 const clicks = {
   async enter(interaction, giveaway) {
@@ -558,8 +562,7 @@ const clicks = {
       throw error
     }
     // It may have ended since it was read, and then nothing would update or count this entry
-    const { status } = await Giveaway.findById(giveaway._id, 'status')
-    if (!OPEN.includes(status) || drawing.has(giveaway.id)) {
+    if (!acceptsClicks(await Giveaway.findById(giveaway._id))) {
       await GiveawayEntry.deleteOne(ids)
       return { content: ENDED }
     }
@@ -587,10 +590,9 @@ async function answerClick(interaction, action, giveawayId) {
   if (!getConnectionStatus() || !guild.available) return { content: UNAVAILABLE }
   try {
     const giveaway = await findGiveaway(guild.id, giveawayId)
-    // The bot may not have ended it yet
-    const isOpen =
-      OPEN.includes(giveaway?.status) && giveaway.endsAt > new Date() && !drawing.has(giveawayId)
-    return isOpen ? await clicks[action](interaction, giveaway) : { content: ENDED }
+    return acceptsClicks(giveaway)
+      ? await clicks[action](interaction, giveaway)
+      : { content: ENDED }
   } catch (error) {
     logger.error(
       { guildId: guild.id, giveawayId, action, error: error.message },
