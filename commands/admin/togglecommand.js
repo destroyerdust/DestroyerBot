@@ -7,8 +7,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType } = req
 const {
   disableCommandAsync,
   enableCommandAsync,
-  isCommandDisabledAsync,
-  getGuildSettingsAsync,
+  getPermissionsAsync,
   DEFAULT_RESTRICTED_COMMANDS,
 } = require('../../utils/guildSettings')
 const logger = require('../../logger')
@@ -136,12 +135,9 @@ module.exports = {
         })
         logger.info({ guildId, commandName }, 'Command disabled for guild')
       } else if (subcommand === 'status') {
-        const isDisabled = await isCommandDisabledAsync(guildId, commandName)
-        const status = isDisabled ? 'disabled' : 'enabled'
-
-        // Get current permissions info
-        const guildSettings = await getGuildSettingsAsync(guildId)
-        const permissions = guildSettings.commandPermissions[commandName] || []
+        const { commandPermissions, disabledCommands } = await getPermissionsAsync(guildId)
+        const status = disabledCommands.includes(commandName) ? 'disabled' : 'enabled'
+        const permissions = commandPermissions[commandName] ?? []
 
         let permissionInfo = ''
         if (permissions.length > 0) {

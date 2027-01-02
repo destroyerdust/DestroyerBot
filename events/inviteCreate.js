@@ -1,5 +1,5 @@
 const { EmbedBuilder, Events } = require('discord.js')
-const { getLogChannelAsync, getLogInviteCreateAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
 const logger = require('../logger')
 
 module.exports = {
@@ -22,11 +22,8 @@ module.exports = {
       'inviteCreate event received'
     )
 
-    const shouldLog = await getLogInviteCreateAsync(guild.id)
-    if (!shouldLog) return
-
-    const logChannelId = await getLogChannelAsync(guild.id)
-    if (!logChannelId) return
+    const { channelId: logChannelId, inviteCreate: shouldLog } = await getLogsAsync(guild.id)
+    if (!shouldLog || !logChannelId) return
 
     const logChannel = guild.channels.cache.get(logChannelId)
     if (!logChannel) return

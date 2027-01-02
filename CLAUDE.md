@@ -68,8 +68,10 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
 `models/GuildSettings.js` holds the settings of every feature, one document per server. Commands and events read and write them through `utils/guildSettings.js`. Some features in `utils/` also query the model directly, for searches across servers and for updates that must be atomic.
 
 - The bot saves to MongoDB and to a backup, `data/guildSettings.json`. The dashboard only saves to MongoDB. The bot copies its changes to the backup the next time it reads the settings
-- Command permissions, logs, welcome messages and autorole read the backup while MongoDB is down
-- The sections in `SECTION_DEFAULTS` (leveling, birthday, giveaway, live, tickets) never read the backup. Their functions throw while MongoDB is down
+- Command permissions, logs, welcome messages and autorole read and write only the backup while MongoDB is down
+- Leveling, birthdays, giveaways, live alerts and tickets never read the backup. Their functions throw while MongoDB is down
+- Each feature has one `get...Async` function for all its settings and one `update...Async` function for the ones that change. To add a feature, add its defaults to `SECTION_DEFAULTS`
+- Reads and changes of one server run one at a time, so an old read can't undo a change in the backup. Reads that wait share one query
 
 ```javascript
 {
@@ -202,7 +204,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Shared helpers
 
-- `utils/guildSettings.js` - Guild settings. Use the `*Async` functions. The ones without `Async` only know the JSON backup
+- `utils/guildSettings.js` - Guild settings. See "Guild settings"
 - `utils/database.js` - MongoDB connection and index statistics
 - `utils/runCommand.js` - Defers a command, runs it, and tells the user when it fails. The birthday, giveaway, live and ticket commands use it
 - `utils/runInOrder.js` - Queues work that must not overlap
