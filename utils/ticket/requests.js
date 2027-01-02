@@ -57,4 +57,4 @@ async function planRequests() {
 
 registerJobHandler(REQUEST_JOB_TYPE, runRequest)
 
-module.exports = { planRequests }
+module.exports = { REQUEST_JOB_TYPE, planRequests }

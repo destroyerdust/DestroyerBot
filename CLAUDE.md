@@ -211,7 +211,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - `utils/scheduler.js` - Jobs that survive a restart. See "Scheduled Jobs"
 - `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
 - `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
-- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`
+- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`. Each feature deletes only its own jobs there, so the order doesn't matter
 
 ## Important Conventions
 
@@ -265,7 +265,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - A menu that changed since it was loaded can't be saved (`optimisticConcurrency`). Use `save()`, because `updateOne` skips this check
 - The post is drawn from the menu and never read back. Every click reads the menu from MongoDB and the member from Discord
 - Clicks of one member run one at a time, so fast clicks can't leave two roles in "one" mode
-- The job that deletes a server's menus is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Autorole
 
@@ -290,7 +289,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - `inGuild` is false for members who left or have not accepted the server rules. Set it only from `isInGuild`, at the moment of saving
 - `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
 - The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
-- The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Birthdays
 
@@ -315,7 +313,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - Discord and the web panel share the limits and messages. Change them in both repos
 - `/giveaway` has no default permission, because Discord must show it to host roles. `mayHost` checks the member, also for the cancel button
 - Host roles are changed with `$addToSet` and `$pull`, because the web panel can change the list at the same moment
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Live Alerts
 
@@ -331,7 +328,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - After an error, `ask` leaves a platform alone for longer each time, up to 30 minutes, or as long as the platform says. An error never counts as the end of a stream
 - Never log a request's URL, its answer or the original error. YouTube's key is part of the URL. `request` makes errors that are safe to log
 - YouTube allows 10,000 requests a day, so count them before you add one. `YOUTUBE_MAX_CHANNELS` limits the channels of all servers together
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Tickets
 
@@ -349,7 +345,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - For claim, unclaim, close, reopen, add and remove, the web panel saves `request` on the ticket, clears `problem`, and stores a `ticket-request` job with `data: { ticketId }`. The bot checks the person again with their current roles. It clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
 - Only the bot changes `nextNumber`, `panelMessageId`, `panelPostedChannelId`, `panelProblem` and `openerLeft`
 - Discord reports a deleted channel without its threads, and a deleted thread only if it is in the cache. So every action, the sweep and the catch-up also notice a missing thread
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging
 

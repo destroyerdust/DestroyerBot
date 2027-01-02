@@ -659,6 +659,7 @@ async function runRequest({ guildId, attempts, data: { giveawayId } }, client) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: { $in: [END_JOB_TYPE, REQUEST_JOB_TYPE] }, guildId })
   const isOpen = { guildId, status: { $in: OPEN } }
   const giveawayIds = await Giveaway.distinct('_id', isOpen)
   const finished = finishedNow()

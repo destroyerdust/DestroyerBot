@@ -381,6 +381,7 @@ async function handleJoinOrLeave(member) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: { $in: [POST_JOB_TYPE, ROLE_REMOVAL_JOB_TYPE] }, guildId })
   await Birthday.updateMany({ guildId, leftAt: null }, { $set: { leftAt: new Date() } })
 }
 

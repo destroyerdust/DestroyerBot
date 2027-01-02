@@ -7,10 +7,11 @@ const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
 const { getConnectionStatus } = require('../database')
 const { fetchMembers } = require('../leveling')
+const { cancelJobs } = require('../scheduler')
 const { closeWithoutThread, findThread, withTicket, postNote } = require('./actions')
 const { readMissedMessages } = require('./activity')
 const { DAY_MS, isTicketThread } = require('./common')
-const { planRequests } = require('./requests')
+const { REQUEST_JOB_TYPE, planRequests } = require('./requests')
 
 const KEEP_AFTER_LEAVING_MS = 30 * DAY_MS
 
@@ -62,6 +63,7 @@ async function handleLeave({ guild, id: openerId }) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: REQUEST_JOB_TYPE, guildId })
   const deleteAt = new Date(Date.now() + KEEP_AFTER_LEAVING_MS)
   await Ticket.updateMany({ guildId, deleteAt: null }, { $set: { deleteAt } })
   // Closed tickets that would be deleted later

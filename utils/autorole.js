@@ -269,7 +269,7 @@ async function deleteSavedRoles(guildId) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ guildId })
+  await cancelJobs({ type: JOB_TYPE, guildId })
   await deleteSavedRoles(guildId)
 }
 

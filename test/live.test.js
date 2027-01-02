@@ -39,6 +39,7 @@ fs.writeFileSync = (path, data, ...rest) => {
 }
 
 const mongoose = require('mongoose')
+const autorole = require('../utils/autorole')
 const { startCatchingUp } = require('../utils/catchUp')
 const { connectToDatabase } = require('../utils/database')
 const {
@@ -1391,6 +1392,13 @@ test('starting the bot checks each platform, then again on its own timer', { ski
   for (const { run, ms } of timers) if (ms === 5 * MINUTE) run()
   while (sent.length < 3) await new Promise((resolve) => setTimeout(resolve, 5))
   assert.deepEqual(errors, [])
+})
+
+test('the cleanup of other features keeps the planned live cleanup', { skip }, async () => {
+  await turnOn()
+  await live.handleGuildRemoved(GUILD)
+  await autorole.handleGuildRemoved(GUILD)
+  assert.equal((await jobs()).length, 1)
 })
 
 test('servers that the bot leaves and returns to are noticed', { skip }, async () => {
