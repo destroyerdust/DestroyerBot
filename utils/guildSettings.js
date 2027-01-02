@@ -45,8 +45,13 @@ const BIRTHDAY_DEFAULTS = {
   roleId: null,
   showAge: true,
 }
+const GIVEAWAY_DEFAULTS = { hostRoleIds: [], dmWinners: false }
 // Sections that are never read from the backup, because their features need MongoDB anyway
-const SECTION_DEFAULTS = { leveling: LEVELING_DEFAULTS, birthday: BIRTHDAY_DEFAULTS }
+const SECTION_DEFAULTS = {
+  leveling: LEVELING_DEFAULTS,
+  birthday: BIRTHDAY_DEFAULTS,
+  giveaway: GIVEAWAY_DEFAULTS,
+}
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
 
@@ -2175,21 +2180,23 @@ async function getSectionAsync(guildId, section) {
  * @param {string} guildId - Guild ID
  * @param {string} section - A key of SECTION_DEFAULTS
  * @param {Object} changes - The settings to change
- * @param {(settings: Object) => void} [onSaved] - Runs before the next read or change of the section
+ * @param {Object} [options]
+ * @param {(settings: Object) => void} [options.onSaved] - Runs before the next read or change of the section
+ * @param {string} [options.operator] - How MongoDB applies the changes, such as `$addToSet` for a list
  */
-async function updateSectionAsync(guildId, section, changes, onSaved) {
+async function updateSectionAsync(guildId, section, changes, { onSaved, operator = '$set' } = {}) {
   if (!getConnectionStatus()) throw new Error('MongoDB is not connected')
   const update = Object.entries(changes).map(([key, value]) => [`${section}.${key}`, value])
   await runInOrder(`${section} settings ${guildId}`, async () => {
     const stored = await GuildSettings.findOneAndUpdate(
       { guildId },
-      { $set: Object.fromEntries(update) },
+      { [operator]: Object.fromEntries(update) },
       { upsert: true, runValidators: true, returnDocument: 'after' }
     )
     const settings = readSectionAndSyncBackup(guildId, section, stored)
     onSaved?.(settings)
   })
-  logger.info({ guildId, section, changes }, 'Guild settings updated (MongoDB + JSON)')
+  logger.info({ guildId, section, operator, changes }, 'Guild settings updated (MongoDB + JSON)')
 }
 
 /**
@@ -2229,9 +2236,9 @@ function getCachedLevelingAsync(guildId) {
  * @throws If MongoDB can't be written
  */
 const updateLevelingAsync = (guildId, changes) =>
-  updateSectionAsync(guildId, 'leveling', changes, (leveling) =>
-    cacheLeveling(guildId, Promise.resolve(leveling))
-  )
+  updateSectionAsync(guildId, 'leveling', changes, {
+    onSaved: (leveling) => cacheLeveling(guildId, Promise.resolve(leveling)),
+  })
 
 /**
  * Get the birthday settings for a guild from MongoDB, never from the backup
@@ -2248,6 +2255,24 @@ const getBirthdayAsync = (guildId) => getSectionAsync(guildId, 'birthday')
  * @throws If MongoDB can't be written
  */
 const updateBirthdayAsync = (guildId, changes) => updateSectionAsync(guildId, 'birthday', changes)
+
+/**
+ * Get the giveaway settings for a guild from MongoDB, never from the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object>} Giveaway settings with defaults filled in
+ * @throws If MongoDB can't be read
+ */
+const getGiveawayAsync = (guildId) => getSectionAsync(guildId, 'giveaway')
+
+/**
+ * Change some giveaway settings for a guild (async, saves to MongoDB, then to JSON)
+ * @param {string} guildId - Guild ID
+ * @param {Object} changes - The giveaway settings to change
+ * @param {string} [operator] - `$addToSet` or `$pull` to change one entry of a list
+ * @throws If MongoDB can't be written
+ */
+const updateGiveawayAsync = (guildId, changes, operator) =>
+  updateSectionAsync(guildId, 'giveaway', changes, { operator })
 
 module.exports = {
   // Legacy JSON-based functions (for backward compatibility)
@@ -2311,6 +2336,8 @@ module.exports = {
   updateLevelingAsync,
   getBirthdayAsync,
   updateBirthdayAsync,
+  getGiveawayAsync,
+  updateGiveawayAsync,
 
   // Optimized query functions for many guilds
   getGuildSettingsOptimized,

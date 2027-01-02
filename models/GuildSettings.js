@@ -96,6 +96,14 @@ const birthdaySettingsSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const giveawaySettingsSchema = new mongoose.Schema(
+  {
+    hostRoleIds: { type: [String], default: [] },
+    dmWinners: { type: Boolean, default: false },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -117,6 +125,7 @@ const guildSettingsSchema = new mongoose.Schema(
     autorole: autoroleSettingsSchema,
     leveling: levelingSettingsSchema,
     birthday: birthdaySettingsSchema,
+    giveaway: giveawaySettingsSchema,
     // The last day whose birthdays were posted, as YYYY-MM-DD in the server's timezone
     lastBirthdayPost: { type: String, default: null },
   },

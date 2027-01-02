@@ -1,6 +1,7 @@
 const { after, before, beforeEach, test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { setTimeout: sleep } = require('node:timers/promises')
 
 // Atomic updates can only be proven against a real MongoDB. CI provides one.
 const uri = process.env.TEST_MONGO_URI
@@ -28,7 +29,13 @@ fs.writeFileSync = (path, data, ...rest) => {
 const { Collection } = require('discord.js')
 const mongoose = require('mongoose')
 const { connectToDatabase } = require('../utils/database')
-const { cancelJobs, registerJobHandler, runDueJobs, scheduleJob } = require('../utils/scheduler')
+const {
+  cancelJobs,
+  registerJobHandler,
+  runDueJobs,
+  scheduleJob,
+  startScheduler,
+} = require('../utils/scheduler')
 const { getAutoroleAsync, updateAutoroleAsync } = require('../utils/guildSettings')
 const GuildSettings = require('../models/GuildSettings')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
@@ -103,6 +110,28 @@ test('a failing job is retried 3 times, then marked failed and logged', { skip }
   assert.equal(runs.length, 4)
   assert.equal((await ScheduledJob.findOne()).status, 'failed')
   assert.equal(errors.length, 1)
+})
+
+test('jobs are checked every 5 seconds, and a failed one waits 30', { skip }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() })
+  const ran = async (expected) => {
+    for (let i = 0; i < 200 && runs.length < expected.length; i++) await sleep(5)
+    await sleep(20)
+    assert.deepEqual(runs, expected)
+  }
+  startScheduler(client)
+  await ran([])
+  await scheduleJob(job({ data: { n: 1 } }))
+  handler = async () => {
+    handler = noop
+    throw new Error('no luck')
+  }
+  t.mock.timers.tick(5000)
+  await ran([1])
+  for (let i = 0; i < 5; i++) t.mock.timers.tick(5000)
+  await ran([1])
+  t.mock.timers.tick(5000)
+  await ran([1, 1])
 })
 
 test('a job cut off by a crash runs again once its claim expires', { skip }, async () => {

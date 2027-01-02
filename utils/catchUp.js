@@ -2,9 +2,11 @@ const mongoose = require('mongoose')
 const logger = require('../logger')
 const { checkWaitingMembers, loadMembersForRestore } = require('./autorole')
 const birthday = require('./birthday')
+const giveaway = require('./giveaway')
 const leveling = require('./leveling')
 const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
+const { runSteps } = require('./runSteps')
 
 const STEPS = [
   ['members who were in rules screening', checkWaitingMembers],
@@ -12,17 +14,13 @@ const STEPS = [
   ['leveling', leveling.catchUp],
   ['role menus', roleMenu.catchUp],
   ['birthdays', birthday.catchUp],
+  ['giveaways', giveaway.catchUp],
 ]
 
-async function catchUp(client) {
-  for (const [name, run] of STEPS) {
-    try {
-      await run(client)
-    } catch (error) {
-      logger.warn({ error: error.message }, `Could not catch up on ${name}`)
-    }
-  }
-}
+const catchUp = (client) =>
+  runSteps(STEPS, client, (error, name) =>
+    logger.warn({ error: error.message }, `Could not catch up on ${name}`)
+  )
 
 /**
  * Catch up on what happened while the bot or MongoDB was down, now and each time MongoDB comes back

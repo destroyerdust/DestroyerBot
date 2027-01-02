@@ -106,7 +106,7 @@ Members earn XP by chatting, gain levels and roles, and see where they stand. It
 - Members who leave are hidden, and get their XP and reward roles back when they return
 - XP is deleted 30 days after the bot leaves a server
 
-A new reward or reward mode applies to each member at their next level-up, return, `/xp` change or XP change on the website. After a change on the website, the bot updates the member's roles within about 30 seconds.
+A new reward or reward mode applies to each member at their next level-up, return, `/xp` change or XP change on the website. After a change on the website, the bot updates the member's roles within a few seconds.
 
 The bot needs View Channel, Send Messages, Embed Links and Manage Roles, and its own role must be above every reward role. `/leveling` and `/xp` are for members with Manage Server.
 
@@ -129,6 +129,29 @@ Members save their birthday, and the bot congratulates them on the day. It is of
 A changed setting applies within about a minute. If the bot was offline at the chosen hour, it posts when it is back on the same day.
 
 The bot needs View Channel and Send Messages, plus Manage Roles for the birthday role. Its own role must be above the birthday role. `/birthday-admin` is for members with Manage Server.
+
+### Giveaways
+
+A host posts a giveaway with an Enter button and an end time. The bot picks random winners when the time runs out.
+
+**Features:**
+
+- `/giveaway start` posts a giveaway for 1 to 20 winners that runs from 1 minute to 60 days. Write the duration like `2d 6h`
+- Optional rules: a required role, a minimum account age and a minimum time in the server
+- A click on Enter enters once. A second click offers to leave. The number of entries is public and updates within about 10 seconds
+- Winners are pinged in the channel, and nobody else is. Members who left or lost the required role can't win
+- `/giveaway end` ends one early, `/giveaway cancel` ends one without winners, and `/giveaway list` shows the active ones
+- `/giveaway reroll` replaces one winner or all of them, up to 30 days after the end. It never picks an earlier winner of the same giveaway
+- Up to 10 active giveaways per server
+- A giveaway that ended while the bot was offline ends when it is back. Late entries don't count
+- If the post was deleted, the giveaway ends without winners
+- Giveaways and their entries are deleted 30 days after the end, or 30 days after the bot leaves the server
+
+Hosts are members with Manage Server and members with a host role (`/giveaway-settings host-role`). A host can post in every channel where the bot can post. `/giveaway-settings dm-winners` also sends winners a DM, and `/giveaway-settings status` shows both settings.
+
+The same can be done in the web panel by members with Manage Server.
+
+The bot needs View Channel, Send Messages, Embed Links and Read Message History.
 
 ### Permission System
 
@@ -232,6 +255,11 @@ An automated moderation logging system that tracks message activities in Discord
 
 - `/birthday` - Save your birthday, and see when others have theirs (set, remove, show, upcoming, privacy)
 - `/birthday-admin` - Configure birthday posts (status, toggle, channel, message, time, role, show-age, set, remove, test)
+
+#### Giveaways
+
+- `/giveaway` - Run giveaways and pick random winners (start, end, cancel, reroll, list). Only for hosts
+- `/giveaway-settings` - Choose who can run giveaways and how winners are told (status, host-role, dm-winners)
 
 #### Command access
 
@@ -368,7 +396,7 @@ LOG_LEVEL=debug
 
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, and birthdays. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, birthdays, and giveaways. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 
