@@ -10,16 +10,16 @@ const {
 const logger = require('../../logger')
 const { getConnectionStatus } = require('../../utils/database')
 const { wasDeleted } = require('../../utils/discordErrors')
+const { isUsableEmoji } = require('../../utils/discordHelpers')
+const { formatDays } = require('../../utils/duration')
 const {
   getTicketsAsync,
   updateTicketTypeAsync,
   updateTicketsAsync,
 } = require('../../utils/guildSettings')
-const { isUsableEmoji } = require('../../utils/roleMenu')
 const { runCommand } = require('../../utils/runCommand')
 const {
   UNAVAILABLE,
-  formatDays,
   getPanelChannelProblem,
   getTranscriptChannelProblem,
   syncPanel,

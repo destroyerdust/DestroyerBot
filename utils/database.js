@@ -3,6 +3,9 @@ const logger = require('../logger')
 const mongoConnectionString = process.env.MONGO_CONNECTION_STRING
 const mongoDatabaseName = process.env.MONGO_DATABASE_NAME
 
+// MongoDB's error for a second document with the same unique key
+const DUPLICATE_KEY = 11000
+
 let isConnected = false
 
 /**
@@ -261,6 +264,7 @@ async function getSlowQueries(limit = 10) {
 }
 
 module.exports = {
+  DUPLICATE_KEY,
   connectToDatabase,
   disconnectFromDatabase,
   getConnectionStatus,

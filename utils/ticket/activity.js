@@ -4,13 +4,14 @@
 
 const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
-const { fetchMember } = require('../autorole')
 const { getConnectionStatus } = require('../database')
+const { fetchMember } = require('../discordHelpers')
+const { formatDays } = require('../duration')
 const { getTicketsAsync } = require('../guildSettings')
 const { runInOrder } = require('../runInOrder')
 const { getAccess, findType } = require('./access')
 const { getBotActor, withTicket, postNote, actions, lockClosedThread } = require('./actions')
-const { HOUR_MS, DAY_MS, formatDays, isTicketThread, toPlainText } = require('./common')
+const { HOUR_MS, DAY_MS, isTicketThread, toPlainText } = require('./common')
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000
 const RECENT_MESSAGES = 50 // Enough to skip what the bot wrote after the last person

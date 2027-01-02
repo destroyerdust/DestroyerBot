@@ -6,7 +6,6 @@ const {
   SlashCommandBuilder,
 } = require('discord.js')
 const logger = require('../../logger')
-const { getRoleProblem } = require('../../utils/autorole')
 const {
   UNAVAILABLE,
   addDateOptions,
@@ -14,11 +13,10 @@ const {
   removeBirthday,
   setBirthday,
 } = require('../../utils/birthday')
-const { getToday, isKnownTimezone } = require('../../utils/birthdayDates')
+const { getRoleProblem, getChannelProblem, CANT_GIVE } = require('../../utils/discordHelpers')
 const { getBirthdayAsync, updateBirthdayAsync } = require('../../utils/guildSettings')
-const { getChannelProblem } = require('../../utils/leveling')
-const { CANT_GIVE } = require('../../utils/roleMenu')
 const { runCommand } = require('../../utils/runCommand')
+const { getToday, isKnownTimezone } = require('../../utils/zonedDates')
 
 const MAX_SUGGESTIONS = 25
 const TIMEZONES = [...Intl.supportedValuesOf('timeZone').filter((name) => name !== 'UTC'), 'UTC']

@@ -10,10 +10,10 @@ const {
   setBirthday,
   setPrivacy,
 } = require('../../utils/birthday')
-const { getToday } = require('../../utils/birthdayDates')
 const { getConnectionStatus } = require('../../utils/database')
 const { getBirthdayAsync } = require('../../utils/guildSettings')
 const { runCommand } = require('../../utils/runCommand')
+const { getToday } = require('../../utils/zonedDates')
 
 const PUBLIC_SUBCOMMANDS = ['show', 'upcoming']
 

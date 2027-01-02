@@ -1,8 +1,14 @@
 const { PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
-const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const {
+  fetchMembers,
+  fillPlaceholdersOnce,
+  getChannelProblem,
+  fetchMember,
+  getRoleProblem,
+} = require('./discordHelpers')
 const { createGuildCleanup } = require('./guildCleanup')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { LEVEL_STARTS, MAX_XP, getLevelProgress } = require('./levelCurve')
@@ -13,7 +19,6 @@ const { registerJobHandler } = require('./scheduler')
 const WEBSITE_CHANGE_JOB_TYPE = 'leveling-rewards'
 const END_OF_TIME = new Date(8.64e15)
 const MAX_MESSAGE_LENGTH = 2000
-const MEMBERS_PER_REQUEST = 100 // Discord's limit
 const MEMBERS_PER_PAGE = 10
 const UNAVAILABLE = 'Leveling is unavailable right now. Try again later.'
 
@@ -193,30 +198,6 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
   if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
-/**
- * Explain why the bot can't post level-up messages in a channel
- * @param {import('discord.js').Guild} guild
- * @param {import('discord.js').GuildChannel|undefined} channel
- * @returns {string|null} The reason, or null if the channel is fine
- */
-function getChannelProblem(guild, channel) {
-  if (!channel) return 'was deleted'
-  const canPost = channel
-    .permissionsFor(guild.members.me)
-    ?.has([
-      PermissionFlagsBits.ViewChannel,
-      channel.isThread()
-        ? PermissionFlagsBits.SendMessagesInThreads
-        : PermissionFlagsBits.SendMessages,
-    ])
-  return canPost ? null : "doesn't let me post"
-}
-
-const fillPlaceholdersOnce = (template, values) =>
-  template.replace(/\{(\w+)\}/g, (placeholder, key) =>
-    Object.hasOwn(values, key) ? values[key] : placeholder
-  )
-
 async function announceLevel(message, level, settings) {
   if (settings.announceMode === 'off') return
   const { author, guild } = message
@@ -307,21 +288,6 @@ async function handleLeave(member) {
   await saveInOrder(member, () =>
     MemberLevel.updateOne(idsOf(member), { $set: { inGuild: isInGuild(member) } })
   )
-}
-
-/**
- * Get members from Discord, not from the cache
- * @param {import('discord.js').Guild} guild
- * @param {string[]} userIds
- * @returns {Promise<Map<string, import('discord.js').GuildMember>>} Without the ones who left
- */
-async function fetchMembers(guild, userIds) {
-  const members = new Map()
-  for (let i = 0; i < userIds.length; i += MEMBERS_PER_REQUEST) {
-    const user = userIds.slice(i, i + MEMBERS_PER_REQUEST)
-    for (const [id, member] of await guild.members.fetch({ user })) members.set(id, member)
-  }
-  return members
 }
 
 async function checkMembers(guild) {
@@ -482,9 +448,6 @@ registerJobHandler(WEBSITE_CHANGE_JOB_TYPE, updateRewardRolesAfterWebsiteChange)
 module.exports = {
   MAX_XP,
   UNAVAILABLE,
-  getChannelProblem,
-  fillPlaceholdersOnce,
-  fetchMembers,
   getLevelProgress,
   getRank,
   getLeaderboard,

@@ -1,17 +1,10 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const {
-  checkDate,
-  getAge,
-  getBirthdaysOn,
-  getNextDate,
-  getPostTime,
-  getToday,
-  isKnownTimezone,
-} = require('../utils/birthdayDates')
+const { checkDate, getAge, getBirthdaysOn } = require('../utils/birthdayDates')
+const { getNextDate, getHourStart, getToday, isKnownTimezone } = require('../utils/zonedDates')
 
 const NEW_YORK = 'America/New_York'
-const postTime = (date, hour, timezone) => getPostTime(date, { hour, timezone }).toISOString()
+const postTime = (date, hour, timezone) => getHourStart(date, { hour, timezone }).toISOString()
 
 test('dates that do not exist and unlikely birth years are refused', () => {
   const noDate = "That date doesn't exist. Check the day and month."

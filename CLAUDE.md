@@ -209,6 +209,8 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - `utils/runCommand.js` - Defers a command, runs it, sends the text or message it returns, and tells the user when it fails. The leveling, birthday, giveaway, live and ticket commands use it
 - `utils/runInOrder.js` - Queues work that must not overlap
 - `utils/scheduler.js` - Jobs that survive a restart. See "Scheduled Jobs"
+- `utils/discordHelpers.js` - Gets members, tells why a role or channel can't be used, checks emoji, and deletes old posts
+- `utils/zonedDates.js` - Days and hours in a timezone
 - `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
 - `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
 - `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`. Each feature deletes only its own jobs there, so the order doesn't matter

@@ -17,15 +17,14 @@ const logger = require('../logger')
 const GuildSettings = require('../models/GuildSettings')
 const LiveChannel = require('../models/LiveChannel')
 const LivePost = require('../models/LivePost')
-const { getConnectionStatus } = require('./database')
+const { DUPLICATE_KEY, getConnectionStatus } = require('./database')
 const { isRefusal } = require('./discordErrors')
+const { fillPlaceholdersOnce, getEmbedProblem } = require('./discordHelpers')
 const { createGuildCleanup } = require('./guildCleanup')
 const { deleteLiveAsync, getLiveAsync } = require('./guildSettings')
-const { fillPlaceholdersOnce, getChannelProblem } = require('./leveling')
 const platforms = require('./livePlatforms')
 const { PlatformError } = require('./livePlatforms/request')
 const { advance } = require('./liveSession')
-const { canPostIn } = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 
 const MINUTE_MS = 60 * 1000
@@ -125,17 +124,6 @@ async function findChannels(streamers) {
   return streamers.map(({ platform, name }) =>
     channels.find((channel) => channel.platform === platform && channel.names.includes(name))
   )
-}
-
-/**
- * Check that the bot can post alerts in a channel
- * @param {import('discord.js').Guild} guild
- * @param {import('discord.js').GuildTextBasedChannel} [channel]
- * @returns {string|null} What is wrong with it, or null
- */
-function getPostProblem(guild, channel) {
-  const problem = getChannelProblem(guild, channel)
-  return problem ?? (canPostIn(guild, channel) ? null : "doesn't let me post embeds")
 }
 
 /**
@@ -273,7 +261,7 @@ async function createPost(guild, channel, channelId) {
       editedAt: new Date(),
     })
   } catch (error) {
-    if (error.code === 11000) return null
+    if (error.code === DUPLICATE_KEY) return null
     throw error
   }
 }
@@ -291,7 +279,7 @@ async function postAlert({ guild, settings, streamer }, channel, unconfirmed) {
 
   const context = { guildId: guild.id, channelId, platform: channel.platform }
   const target = guild.channels.cache.get(channelId)
-  const problem = getPostProblem(guild, target)
+  const problem = getEmbedProblem(guild, target)
   if (problem) {
     logger.warn(context, `Live alert skipped: the channel ${problem}`)
     await finish({ _id: post._id })
@@ -595,7 +583,6 @@ module.exports = {
   getPlatformProblems,
   describeStreamer,
   findChannels,
-  getPostProblem,
   getPingProblem,
   buildAlert,
   withDefaults,

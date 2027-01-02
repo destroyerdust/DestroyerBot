@@ -3,16 +3,15 @@ const {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
-  MessageFlags,
   EmbedBuilder,
 } = require('discord.js')
 const { getLevelingAsync, updateLevelingAsync } = require('../../utils/guildSettings')
-const { getRoleProblem } = require('../../utils/autorole')
 const { MAX_LEVEL } = require('../../utils/levelCurve')
 const { runCommand } = require('../../utils/runCommand')
 const { runInOrder } = require('../../utils/runInOrder')
-const { UNAVAILABLE, getChannelProblem } = require('../../utils/leveling')
+const { UNAVAILABLE } = require('../../utils/leveling')
 const logger = require('../../logger')
+const { getRoleProblem, getChannelProblem } = require('../../utils/discordHelpers')
 
 const MAX_LIST_LENGTH = 25
 

@@ -6,15 +6,16 @@
  */
 
 const { randomInt } = require('node:crypto')
-const { ButtonStyle, ChannelType, PermissionFlagsBits, MessageFlags } = require('discord.js')
+const { ButtonStyle, ChannelType, PermissionFlagsBits, MessageFlags, time } = require('discord.js')
 const { Types, isObjectIdOrHexString } = require('mongoose')
 const logger = require('../logger')
 const Giveaway = require('../models/Giveaway')
 const GiveawayEntry = require('../models/GiveawayEntry')
-const { getConnectionStatus } = require('./database')
+const { DUPLICATE_KEY, getConnectionStatus } = require('./database')
 const { isRefusal, wasDeleted } = require('./discordErrors')
+const { fetchMembers } = require('./discordHelpers')
+const { formatDays } = require('./duration')
 const { getGiveawayAsync } = require('./guildSettings')
-const { fetchMembers } = require('./leveling')
 const { runInOrder } = require('./runInOrder')
 const { MAX_RUNS, cancelJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -26,7 +27,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const KEEP_MS = 30 * DAY_MS
 const COUNT_DELAY_MS = 10 * 1000
 const MAX_OPEN = 10
-const DUPLICATE_KEY = 11000 // MongoDB's error for a second document with the same unique key
 const OPEN = ['starting', 'active']
 const POST_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement]
 const POST_PERMISSIONS = [
@@ -51,8 +51,6 @@ const drawing = new Set()
 
 const listMembers = (userIds) => userIds.map((id) => `<@${id}>`).join(', ')
 const cantPostIn = (channelId) => `I can't post in <#${channelId}>. Check my permissions there.`
-const timestamp = (date, style) => `<t:${Math.floor(date.getTime() / 1000)}:${style}>`
-const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
 const getPostUrl = ({ guildId, channelId, messageId }) =>
   `https://discord.com/channels/${guildId}/${channelId}/${messageId}`
 
@@ -89,11 +87,11 @@ async function mayHost(member) {
   return member.roles.cache.hasAny(...hostRoleIds)
 }
 
-const canPostIn = (channel) => POST_CHANNEL_TYPES.includes(channel.type)
+const isPostChannel = (channel) => POST_CHANNEL_TYPES.includes(channel.type)
 
-function getPostProblem(guild, channelId) {
+function getPostingProblem(guild, channelId) {
   const channel = guild.channels.cache.get(channelId)
-  if (channel && canPostIn(channel)) {
+  if (channel && isPostChannel(channel)) {
     if (channel.permissionsFor(guild.members.me)?.has(POST_PERMISSIONS)) return null
   }
   return cantPostIn(channelId)
@@ -123,9 +121,9 @@ function renderPost(giveaway, entryCount) {
     isOpen
       ? {
           name: 'Ends',
-          value: `${timestamp(giveaway.endsAt, 'F')} (${timestamp(giveaway.endsAt, 'R')})`,
+          value: `${time(giveaway.endsAt, 'F')} (${time(giveaway.endsAt, 'R')})`,
         }
-      : { name: 'Ended', value: timestamp(giveaway.endedAt, 'F') },
+      : { name: 'Ended', value: time(giveaway.endedAt, 'F') },
     { name: 'Host', value: `<@${giveaway.hostId}>`, inline: true },
     { name: 'Entries', value: String(entryCount), inline: true },
     { name: 'Winners', value: describeWinners(giveaway), inline: isOpen },
@@ -197,7 +195,7 @@ async function getStartProblem(guild, { channelId, endsAt }) {
   const open = await Giveaway.countDocuments({ guildId: guild.id, status: { $in: OPEN } })
   // The giveaway itself is already stored, so it counts too
   if (open > MAX_OPEN) return 'This server already has 10 active giveaways. End one first.'
-  return getPostProblem(guild, channelId)
+  return getPostingProblem(guild, channelId)
 }
 
 /**
@@ -462,7 +460,7 @@ async function reroll(guild, giveaway, userId) {
   if (userId && !winnerIds.includes(userId)) {
     return { problem: "That member isn't a current winner of this giveaway." }
   }
-  const problem = getPostProblem(guild, giveaway.channelId)
+  const problem = getPostingProblem(guild, giveaway.channelId)
   if (problem) return { problem }
 
   // The new announcement would replace one that was not sent yet
@@ -715,12 +713,11 @@ module.exports = {
   ENDED,
   NO_WINNER,
   listMembers,
-  timestamp,
   getPostUrl,
   shuffle,
   findGiveaway,
   mayHost,
-  canPostIn,
+  isPostChannel,
   create,
   end,
   reroll,

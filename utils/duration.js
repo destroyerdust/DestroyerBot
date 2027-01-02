@@ -15,4 +15,6 @@ function parseDuration(text) {
   return parts.reduce((total, [, amount, unit]) => total + amount * UNITS[unit], 0)
 }
 
-module.exports = { parseDuration }
+const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
+
+module.exports = { parseDuration, formatDays }

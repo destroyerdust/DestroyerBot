@@ -7,7 +7,7 @@ const logger = require('../../logger')
 const { isRefusal } = require('../discordErrors')
 const { getTicketsAsync } = require('../guildSettings')
 const { buildTranscript } = require('../transcript')
-const { formatNumber, getChannelProblem } = require('./common')
+const { formatNumber, getPermissionProblem } = require('./common')
 
 const MAX_BATCH = 100 // Discord's limit for messages in one request
 const MAX_FILES = 3 // Discord takes 25 MiB in one message, and a file has up to 8
@@ -19,7 +19,7 @@ const TRANSCRIPT_PERMISSIONS = [
 ]
 
 const getTranscriptChannelProblem = (guild, channelId) =>
-  getChannelProblem(guild, channelId, TRANSCRIPT_PERMISSIONS)
+  getPermissionProblem(guild, channelId, TRANSCRIPT_PERMISSIONS)
 
 const describeReason = (reason) => (reason ? ` Reason: ${reason}` : '')
 

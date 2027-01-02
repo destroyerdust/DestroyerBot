@@ -4,10 +4,10 @@
 
 const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
-const { fetchMember } = require('../autorole')
 const { MAX_RUNS, cancelJobs, registerJobHandler, scheduleJob } = require('../scheduler')
 const { findTicket, act, lockClosedThread } = require('./actions')
 const { UNAVAILABLE, NOT_STAFF, toPlainText } = require('./common')
+const { fetchMember } = require('../discordHelpers')
 
 const REQUEST_JOB_TYPE = 'ticket-request'
 
