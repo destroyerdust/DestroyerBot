@@ -390,7 +390,7 @@ YouTube allows 10,000 requests a day, and each followed channel uses 288. Raise 
 
 ## Data
 
-The bot stores everything in MongoDB. It also keeps a copy of the server settings in `data/guildSettings.json`. While MongoDB is down, command permissions, logging, welcome messages and autorole work from that copy. Archidekt decks have a copy of their own. Leveling, role menus, birthdays, giveaways, live alerts and tickets wait until MongoDB is back.
+The bot stores everything in MongoDB. It also keeps a copy of the server settings in `data/guildSettings.json`. Changes from the dashboard reach the copy the next time the bot reads them. While MongoDB is down, command permissions, logging, welcome messages and autorole work from that copy. Archidekt decks have a copy of their own. Leveling, role menus, birthdays, giveaways, live alerts and tickets wait until MongoDB is back.
 
 ## Contributing
 

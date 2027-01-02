@@ -41,7 +41,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling, role menu, birthday, giveaway, live alert and ticket tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# Tests that need MongoDB are skipped unless TEST_MONGO_URI points to a throwaway one. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -67,7 +67,7 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
 
 `models/GuildSettings.js` holds the settings of every feature, one document per server. Commands and events read and write them through `utils/guildSettings.js`. Some features in `utils/` also query the model directly, for searches across servers and for updates that must be atomic.
 
-- Every save goes to MongoDB and to a backup, `data/guildSettings.json`
+- The bot saves to MongoDB and to a backup, `data/guildSettings.json`. The dashboard only saves to MongoDB. The bot copies its changes to the backup the next time it reads the settings
 - Command permissions, logs, welcome messages and autorole read the backup while MongoDB is down
 - The sections in `SECTION_DEFAULTS` (leveling, birthday, giveaway, live, tickets) never read the backup. Their functions throw while MongoDB is down
 
