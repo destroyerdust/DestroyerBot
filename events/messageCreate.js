@@ -72,7 +72,7 @@ module.exports = {
         { name: 'Author', value: `${author} (${message.author.id})`, inline: true },
         { name: 'Message ID', value: messageId, inline: false },
         { name: 'Timestamp', value: timestamp, inline: false },
-        { name: 'Content', value: message.content, inline: false }
+        { name: 'Content', value: message.content.slice(0, 1024) || '*No content*', inline: false }
       )
       .setColor('#57f287')
       .setTimestamp()

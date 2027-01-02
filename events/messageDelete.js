@@ -86,7 +86,11 @@ module.exports = {
         { name: 'Deleted by', value: deletedBy, inline: true },
         { name: 'Message ID', value: messageId, inline: false },
         { name: 'Timestamp', value: timestamp, inline: false },
-        { name: 'Content', value: message.content || 'Content not cached', inline: false }
+        {
+          name: 'Content',
+          value: message.content?.slice(0, 1024) || 'Content not cached',
+          inline: false,
+        }
       )
       .setColor('#ed4245')
       .setTimestamp()
