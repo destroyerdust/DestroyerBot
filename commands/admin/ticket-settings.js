@@ -27,6 +27,8 @@ const {
 
 const MAX_TYPES = 10
 const MAX_STAFF_ROLES = 10
+// Discord adds the members of a mentioned role to a private thread only below this
+const LARGE_ROLE_MEMBERS = 100
 const TYPES_PER_MESSAGE = 5 // Ten long ones don't fit in the 6,000 characters of one message
 
 const NO_SUCH_TYPE = "That ticket type doesn't exist. Pick one from the list."
@@ -213,22 +215,37 @@ function describeTranscripts(guild, { transcriptChannelId }) {
   return `<#${transcriptChannelId}>${warning(effect)}`
 }
 
-function describeType(guild, { description, staffRoleIds }, panelChannel) {
+/** @returns {Promise<Set<string>>} IDs of the roles that Discord doesn't add to a ticket */
+async function findLargeRoles(guild) {
+  try {
+    const counts = await guild.roles.fetchMemberCounts()
+    return new Set(counts.filter((count) => count >= LARGE_ROLE_MEMBERS).keys())
+  } catch (error) {
+    // The other settings are still worth showing
+    logger.warn({ guildId: guild.id, error: error.message }, 'Could not count the members of roles')
+    return new Set()
+  }
+}
+
+function describeType(guild, { description, staffRoleIds }, panelChannel, largeRoleIds) {
   const mention = (roleId) => `<@&${roleId}>`
   const roles = staffRoleIds.map((roleId) => guild.roles.cache.get(roleId)).filter(Boolean)
   const canPingAll = (panelChannel ?? guild.channels.cache.first())
     ?.permissionsFor(guild.members.me)
     .has(PermissionFlagsBits.MentionEveryone)
   const silent = canPingAll ? [] : roles.filter(({ mentionable }) => !mentionable)
-  const list = staffRoleIds.map((roleId) =>
-    guild.roles.cache.has(roleId) ? mention(roleId) : `${mention(roleId)} (deleted)`
-  )
-  const problem =
-    roles.length === 0
-      ? "No staff role is left, so members can't open this type."
-      : silent.length > 0 &&
-        `I can't ping ${silent.map(({ id }) => mention(id)).join(', ')}, so its members don't see new tickets. Allow everyone to mention it, or give me Mention Everyone.`
-  return `${description && `${description}\n`}Staff: ${list.join(', ') || 'None'}${warning(problem)}`
+  const list = staffRoleIds.map((roleId) => {
+    if (!guild.roles.cache.has(roleId)) return `${mention(roleId)} (deleted)`
+    return largeRoleIds.has(roleId) ? `${mention(roleId)} (100+ members)` : mention(roleId)
+  })
+  const problems = [
+    roles.length === 0 && "No staff role is left, so members can't open this type.",
+    silent.length > 0 &&
+      `I can't ping ${silent.map(({ id }) => mention(id)).join(', ')}, so its members don't see new tickets. Allow everyone to mention it, or give me Mention Everyone.`,
+    roles.some(({ id }) => largeRoleIds.has(id)) &&
+      "Discord doesn't add roles with 100 or more members to tickets, so those members don't see new ones. Use smaller roles.",
+  ]
+  return `${description && `${description}\n`}Staff: ${list.join(', ') || 'None'}${problems.map(warning).join('')}`
 }
 
 /** @returns {Promise<EmbedBuilder[]>} One for each message */
@@ -254,9 +271,10 @@ async function buildStatus(guild, settings) {
     return [general, createTypes().setDescription(text)]
   }
   const panelChannel = guild.channels.cache.get(settings.panelChannelId)
+  const largeRoleIds = await findLargeRoles(guild)
   const fields = types.map((type) => ({
     name: [type.emoji, type.name].filter(Boolean).join(' '),
-    value: describeType(guild, type, panelChannel),
+    value: describeType(guild, type, panelChannel, largeRoleIds),
   }))
   const embeds = [general]
   while (fields.length > 0) {

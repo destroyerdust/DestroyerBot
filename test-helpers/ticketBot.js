@@ -280,6 +280,7 @@ function answerRequests() {
 
   respond('get', ([kind, channelId, rest, postId], { query }) => {
     if (kind === 'guilds') {
+      if (rest === 'roles') return bot.memberCounts
       const userId = postId
       if (!bot.inDiscord.has(userId)) throw discordError(Codes.UnknownMember)
       return memberData(userId)
@@ -395,6 +396,7 @@ beforeEach(async () => {
   bot.replies = []
   bot.calls = []
   bot.refuse = () => {}
+  bot.memberCounts = {}
   bot.memberNames = new Map([
     [USER, 'alex'],
     [HELPER, 'hana'],

@@ -194,7 +194,7 @@ Members click a button to talk to staff in private. Each ticket is a private thr
 
 Staff are members with Manage Server and members with a staff role of that type. If a type is removed, only members with Manage Server can work on its tickets.
 
-The bot needs View Channel, Send Messages, Send Messages in Threads, Create Private Threads, Manage Threads, Embed Links, Attach Files and Read Message History. To bring in a staff role that not everyone can mention, it also needs Mention Everyone. `/ticket-settings` is for members with Manage Server.
+The bot needs View Channel, Send Messages, Send Messages in Threads, Create Private Threads, Manage Threads, Embed Links, Attach Files and Read Message History. To bring in a staff role that not everyone can mention, it also needs Mention Everyone. Discord only brings in roles with fewer than 100 members, so use smaller staff roles. `/ticket-settings status` marks the ones that are too large. `/ticket-settings` is for members with Manage Server.
 
 ### Command permissions
 
