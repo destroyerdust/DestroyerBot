@@ -7,23 +7,28 @@ const skip = uri ? false : 'set TEST_MONGO_URI to a throwaway MongoDB to run thi
 
 // The real logger loads .env with override, which would replace the test values below
 const noop = () => {}
+let errors = []
+const error = (...args) => errors.push(args)
 require.cache[require.resolve('../logger')] = {
   loaded: true,
-  exports: { trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop },
+  exports: { trace: noop, debug: noop, info: noop, warn: noop, error, fatal: noop },
 }
 process.env.MONGO_CONNECTION_STRING = uri
 // Test files run at the same time, so each one needs its own database
 process.env.MONGO_DATABASE_NAME = 'destroyerbot_guild_settings_test'
 
 let backup = '{}'
+let backupWrites = 0
 const { existsSync, readFileSync, renameSync, writeFileSync } = fs
 const isBackup = (path) => String(path).endsWith('guildSettings.json')
 fs.existsSync = (path) => isBackup(path) || existsSync(path)
 fs.readFileSync = (path, ...rest) => (isBackup(path) ? backup : readFileSync(path, ...rest))
 fs.renameSync = (path, ...rest) => isBackup(path) || renameSync(path, ...rest)
 fs.writeFileSync = (path, data, ...rest) => {
-  if (isBackup(path)) backup = data
-  else writeFileSync(path, data, ...rest)
+  if (isBackup(path)) {
+    backup = data
+    backupWrites++
+  } else writeFileSync(path, data, ...rest)
 }
 
 const { Collection } = require('discord.js')
@@ -33,6 +38,8 @@ const { runMigration } = require('../utils/migrateToMongoDB')
 const interactionCreate = require('../events/interactionCreate')
 const clean = require('../commands/utility/clean')
 const permission = require('../commands/admin/permission')
+const togglecommand = require('../commands/admin/togglecommand')
+const GuildSettings = require('../models/GuildSettings')
 
 const settingsPath = require.resolve('../utils/guildSettings')
 const settings = require(settingsPath)
@@ -63,6 +70,7 @@ const WELCOME = { enabled: true, channelId: CHANNEL, message: 'Hi {user}' }
 
 beforeEach(() => {
   backup = '{}'
+  errors = []
 })
 
 describe('while MongoDB is down', () => {
@@ -109,6 +117,24 @@ describe('while MongoDB is down', () => {
       '/setnick': 'Server owner only (default)',
     })
   })
+
+  test('/togglecommand status shows who can use a command without roles', async () => {
+    const readStatus = async (commandName) => {
+      let answer
+      await togglecommand.execute({
+        client: { commands: new Map([[commandName, {}]]) },
+        guild: { id: GUILD },
+        user: { tag: 'owner' },
+        options: { getSubcommand: () => 'status', getString: () => commandName },
+        reply: async ({ content }) => {
+          answer = content
+        },
+      })
+      return answer
+    }
+    assert.equal(await readStatus('clean'), '`/clean` is enabled.\nServer owner only (default).')
+    assert.equal(await readStatus('ping'), '`/ping` is enabled.\nNo role restrictions.')
+  })
 })
 
 describe('with MongoDB', { skip }, () => {
@@ -142,6 +168,66 @@ describe('with MongoDB', { skip }, () => {
       logs
     )
     assert.deepEqual(await readWelcome(settings), WELCOME)
+  })
+
+  test('a restore keeps logs and welcome messages off after the dashboard turned them off', async () => {
+    await settings.setLogChannelAsync(GUILD, CHANNEL)
+    await settings.setWelcomeChannelAsync(GUILD, CHANNEL)
+    await settings.setWelcomeEnabledAsync(GUILD, true)
+    // The dashboard only writes to MongoDB
+    await GuildSettings.updateOne(
+      { guildId: GUILD },
+      { $set: { 'logs.channelId': null, 'welcome.enabled': false } }
+    )
+    await settings.getLogChannelAsync(GUILD) // The next message in the server
+    await mongoose.connection.dropDatabase()
+    await runMigration()
+    assert.equal(await settings.getLogChannelAsync(GUILD), null)
+    assert.equal(await settings.getWelcomeEnabledAsync(GUILD), false)
+  })
+
+  test('reading settings from an empty database does not overwrite the backup', async () => {
+    const stored = {
+      logs: { channelId: CHANNEL },
+      welcome: WELCOME,
+      autorole: { enabled: true, roleIds: [MODERATOR] },
+      leveling: { enabled: true, xpMin: 3 },
+    }
+    backup = JSON.stringify({ [GUILD]: stored })
+    await settings.getLogChannelAsync(GUILD)
+    await settings.getAutoroleAsync(GUILD)
+    await settings.getLevelingAsync(GUILD)
+    assert.deepEqual(JSON.parse(backup)[GUILD], stored)
+  })
+
+  test('roles and turned-off commands still apply when MongoDB goes down', async () => {
+    await settings.setCommandRoleAsync(GUILD, 'log', MODERATOR)
+    await settings.disableCommandAsync(GUILD, 'ping')
+    backup = '{}' // A migration moves the file away
+    await settings.getLogChannelAsync(GUILD) // The next message in the server
+    const member = { id: MEMBER, guild: { ownerId: OWNER }, roles: { cache: new Collection() } }
+    await mongoose.disconnect()
+    try {
+      assert.equal(await settings.hasCommandPermissionAsync(GUILD, 'log', member), false)
+      assert.equal(await settings.hasCommandPermissionAsync(GUILD, 'ping', member), false)
+    } finally {
+      await mongoose.connect(uri, { dbName: process.env.MONGO_DATABASE_NAME })
+    }
+  })
+
+  test('the first settings of a server are saved without an error', async () => {
+    const guildIds = Array.from({ length: 10 }, (_, index) => `new-${index}`)
+    for (const guildId of guildIds) await settings.setLogChannelAsync(guildId, CHANNEL)
+    assert.equal(await GuildSettings.countDocuments({ 'logs.channelId': CHANNEL }), 10)
+    assert.deepEqual(errors, [])
+  })
+
+  test('a message does not write the backup again when nothing changed', async () => {
+    await settings.setLogChannelAsync(GUILD, CHANNEL)
+    await settings.getLogChannelAsync(GUILD)
+    const writes = backupWrites
+    await settings.getLogChannelAsync(GUILD)
+    assert.equal(backupWrites, writes)
   })
 
   const runClean = async (roleIds) => {
