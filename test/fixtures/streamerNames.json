@@ -1,0 +1,77 @@
+[
+  { "platform": "twitch", "input": "SomeStreamer", "name": "somestreamer" },
+  { "platform": "twitch", "input": "  @Some_Streamer2 ", "name": "some_streamer2" },
+  {
+    "platform": "twitch",
+    "input": "https://www.twitch.tv/SomeStreamer?x=1",
+    "name": "somestreamer"
+  },
+  { "platform": "twitch", "input": "http://m.twitch.tv/SomeStreamer/", "name": "somestreamer" },
+  { "platform": "twitch", "input": "twitch.tv/SomeStreamer#about", "name": "somestreamer" },
+  { "platform": "twitch", "input": "https://www.twitch.tv/videos/123456789", "name": null },
+  { "platform": "twitch", "input": "https://www.twitch.tv/directory", "name": null },
+  { "platform": "twitch", "input": "https://www.twitch.tv/directory/category/chess", "name": null },
+  { "platform": "twitch", "input": "https://www.twitch.tv/", "name": null },
+  { "platform": "twitch", "input": "https://kick.com/somestreamer", "name": null },
+  { "platform": "twitch", "input": "https://twitch.tv.example.com/somestreamer", "name": null },
+  { "platform": "twitch", "input": "some-streamer", "name": null },
+  { "platform": "twitch", "input": "two words", "name": null },
+  { "platform": "twitch", "input": "a", "name": null },
+  { "platform": "twitch", "input": "abcdefghijklmnopqrstuvwxyz", "name": null },
+  { "platform": "twitch", "input": "name&id=1", "name": null },
+  { "platform": "twitch", "input": "", "name": null },
+  { "platform": "twitch", "input": "https://", "name": null },
+
+  { "platform": "kick", "input": "Some-Streamer", "name": "some-streamer" },
+  { "platform": "kick", "input": "@some_streamer", "name": "some_streamer" },
+  { "platform": "kick", "input": "https://kick.com/Some-Streamer?x=1", "name": "some-streamer" },
+  { "platform": "kick", "input": "www.kick.com/some-streamer", "name": "some-streamer" },
+  { "platform": "kick", "input": "https://kick.com/browse", "name": null },
+  { "platform": "kick", "input": "https://kick.com/category/chess", "name": null },
+  { "platform": "kick", "input": "https://kick.com/some-streamer/videos/123", "name": null },
+  { "platform": "kick", "input": "https://www.twitch.tv/somestreamer", "name": null },
+  { "platform": "kick", "input": "some.streamer", "name": null },
+
+  { "platform": "youtube", "input": "@SomeChannel", "name": "@somechannel" },
+  { "platform": "youtube", "input": "Some.Channel-2", "name": "@some.channel-2" },
+  {
+    "platform": "youtube",
+    "input": "https://www.youtube.com/@SomeChannel",
+    "name": "@somechannel"
+  },
+  {
+    "platform": "youtube",
+    "input": "https://www.youtube.com/@SomeChannel/live",
+    "name": "@somechannel"
+  },
+  {
+    "platform": "youtube",
+    "input": "https://m.youtube.com/@SomeChannel?si=abc",
+    "name": "@somechannel"
+  },
+  {
+    "platform": "youtube",
+    "input": "youtube.com/@%E3%83%81%E3%83%A3%E3%83%B3%E3%83%8D%E3%83%AB",
+    "name": "@チャンネル"
+  },
+  {
+    "platform": "youtube",
+    "input": "UCaBcDeFgHiJkLmNoPqRsT-_",
+    "name": "UCaBcDeFgHiJkLmNoPqRsT-_"
+  },
+  {
+    "platform": "youtube",
+    "input": "https://www.youtube.com/channel/UCaBcDeFgHiJkLmNoPqRsT-_/videos",
+    "name": "UCaBcDeFgHiJkLmNoPqRsT-_"
+  },
+  { "platform": "youtube", "input": "https://www.youtube.com/channel/UCshort", "name": null },
+  { "platform": "youtube", "input": "https://www.youtube.com/c/SomeChannel", "name": null },
+  { "platform": "youtube", "input": "https://www.youtube.com/user/SomeChannel", "name": null },
+  { "platform": "youtube", "input": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "name": null },
+  { "platform": "youtube", "input": "https://youtu.be/dQw4w9WgXcQ", "name": null },
+  { "platform": "youtube", "input": "https://www.youtube.com/SomeChannel", "name": null },
+  { "platform": "youtube", "input": "https://www.youtube.com/@%E3", "name": null },
+  { "platform": "youtube", "input": "ab", "name": null },
+
+  { "platform": "myspace", "input": "tom", "name": null }
+]

@@ -53,6 +53,7 @@ stub('../utils/leveling', {
 stub('../utils/roleMenu', { handleGuildRemoved: noop })
 stub('../utils/birthday', { handleJoinOrLeave: noop, handleGuildRemoved: noop })
 stub('../utils/giveaway', { handleGuildRemoved: noop })
+stub('../utils/live', { handleGuildRemoved: noop })
 
 let saved
 stub('../models/GuildSettings', { find: async () => [] })

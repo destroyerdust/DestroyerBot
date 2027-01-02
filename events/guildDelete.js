@@ -4,6 +4,7 @@ const autorole = require('../utils/autorole')
 const birthday = require('../utils/birthday')
 const giveaway = require('../utils/giveaway')
 const leveling = require('../utils/leveling')
+const live = require('../utils/live')
 const roleMenu = require('../utils/roleMenu')
 const { runSteps } = require('../utils/runSteps')
 
@@ -13,6 +14,7 @@ const STEPS = [
   ['Error planning the role menu cleanup of a server', roleMenu.handleGuildRemoved],
   ['Error planning the birthday cleanup of a server', birthday.handleGuildRemoved],
   ['Error cancelling the giveaways of a server', giveaway.handleGuildRemoved],
+  ['Error planning the live alert cleanup of a server', live.handleGuildRemoved],
 ]
 
 module.exports = {

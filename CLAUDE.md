@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling, role menu, birthday and giveaway tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler, leveling, role menu, birthday, giveaway and live alert tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -145,6 +145,14 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     hostRoleIds: [roleIds],
     dmWinners: Boolean
   },
+  live: {
+    enabled: Boolean,
+    channelId: String,
+    message: String,
+    roleId: String,
+    onEnd: 'edit' | 'delete',
+    streamers: [{ platform, name, channelId, message, roleId }]
+  },
   timestamps: { createdAt, updatedAt }
 }
 ```
@@ -236,6 +244,7 @@ Events in `events/` directory: `clientReady.js`, `guildAvailable.js`, `guildCrea
 - `utils/guildSettings.js` - All guild settings operations (permissions, logging, welcome messages)
 - `utils/database.js` - MongoDB connection management, performance monitoring, index analysis
 - `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
+- `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
 - `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`
 - `models/GuildSettings.js` - Mongoose schema with `findOrCreate()` static method
 
@@ -290,6 +299,7 @@ The `/permission` command consolidates all permission management functionality i
 - **Blizzard API:** WoW realm status, token prices (`/wow` command) - Requires `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`
 - **TCGdex:** Card, set and series lookup (`/pokemon` command) through `@tcgdex/sdk` - No API key
 - **Pirate Weather API:** Weather data (`/weather` command) - Requires `PIRATE_WEATHER_API_KEY` from pirateweather.net. Geocoding uses Nominatim and requires `NOMINATIM_CONTACT`, a valid contact email
+- **Twitch, Kick and YouTube:** Live alerts (`/live` command). Each one is optional and needs `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, `KICK_CLIENT_ID` and `KICK_CLIENT_SECRET`, or `YOUTUBE_API_KEY`
 - **3D Printer API:** Custom hardware monitoring (`/3d-print-status` command, owner-only) - Requires `MINI_API` endpoint URL
 
 ### Environment Variables
@@ -306,7 +316,7 @@ Required in `.env` file:
 
 Optional (feature-specific):
 
-- `MINI_API`, `PIRATE_WEATHER_API_KEY`, `NOMINATIM_CONTACT`, `RAIDER_IO_API_KEY`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`
+- `MINI_API`, `PIRATE_WEATHER_API_KEY`, `NOMINATIM_CONTACT`, `RAIDER_IO_API_KEY`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `YOUTUBE_MAX_CHANNELS`
 
 ## Critical Implementation Details
 
@@ -359,7 +369,7 @@ Optional (feature-specific):
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays and then giveaways at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays, giveaways and then live alerts at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
@@ -404,6 +414,22 @@ Optional (feature-specific):
 - Discord and the web panel share the limits and messages. Change them in both repos
 - `/giveaway` has no default permission, because Discord must show it to host roles. `mayHost` checks the member, also for the cancel button
 - Host roles are changed with `$addToSet` and `$pull`, because the web panel can change the list at the same moment
+- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
+
+### Live Alerts
+
+- Logic in `utils/live.js`, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
+- To add a platform, add its file to `utils/livePlatforms/index.js`, its rules to `utils/streamerNames.js` and its environment variables to the docs. The command and the checks read the list. Nothing outside the folder may branch on a platform's name
+- Settings hold only what admins chose. `LiveChannel` holds what the bot found out about a channel, once for all servers, and only the bot writes it. `LivePost` is one post. Both are only in MongoDB, without a JSON backup
+- The settings store the name from `parseStreamer`, and `LiveChannel.names` links to it, also after a rename. Keep `utils/streamerNames.js`, `test/fixtures/streamerNames.json` and the model the same in `DestroyerBot-web`
+- No `LiveChannel` for a name means that it was not looked up yet. The next check does that, so the web panel only saves the settings
+- Change one streamer with `addStreamerAsync`, `updateStreamerAsync` or `removeStreamerAsync`. Saving the whole list could undo a change made at the same moment
+- The state is saved before anything is posted, and the `LivePost` before its message. Its unique index and the nonce stop a second post after a crash
+- `deleteAt` on a `LivePost` means finished. Never touch that post again, also if an admin deleted it
+- The 10 minutes before a stream counts as ended come from `endedAt`, not from a job. Checks go on, so a stream that returns needs no cleanup
+- After an error, `ask` leaves a platform alone for longer each time, up to 30 minutes, or as long as the platform says. An error never counts as the end of a stream
+- Never log a request's URL, its answer or the original error. YouTube's key is part of the URL. `request` makes errors that are safe to log
+- YouTube allows 10,000 requests a day, so count them before you add one. `YOUTUBE_MAX_CHANNELS` limits the channels of all servers together
 - The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System

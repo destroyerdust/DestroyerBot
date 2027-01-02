@@ -4,6 +4,7 @@ const { checkWaitingMembers, loadMembersForRestore } = require('./autorole')
 const birthday = require('./birthday')
 const giveaway = require('./giveaway')
 const leveling = require('./leveling')
+const live = require('./live')
 const roleMenu = require('./roleMenu')
 const { runInOrder } = require('./runInOrder')
 const { runSteps } = require('./runSteps')
@@ -15,6 +16,7 @@ const STEPS = [
   ['role menus', roleMenu.catchUp],
   ['birthdays', birthday.catchUp],
   ['giveaways', giveaway.catchUp],
+  ['live alerts', live.catchUp],
 ]
 
 const catchUp = (client) =>
