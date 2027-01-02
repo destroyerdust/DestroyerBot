@@ -239,7 +239,7 @@ function canPostIn(guild, channel) {
 }
 
 /**
- * Delete the post of a menu. A post that stays behind does no harm, so problems are only logged
+ * Delete an old post. A post that stays behind does no harm, so problems are only logged
  * @param {import('discord.js').Guild} guild
  * @param {{channelId: string|null, messageId: string|null}} post
  */
@@ -251,7 +251,7 @@ async function deletePost(guild, { channelId, messageId }) {
     if (wasDeleted(error)) return
     logger.warn(
       { guildId: guild.id, channelId, messageId, error: error.message },
-      'Could not delete the post of a role menu'
+      'Could not delete an old post'
     )
   }
 }
@@ -304,6 +304,7 @@ const cleanup = createGuildCleanup({
 module.exports = {
   UNAVAILABLE,
   CANT_GIVE,
+  toDiscordEmoji,
   isUsableEmoji,
   renderMenu,
   planRoleChange,

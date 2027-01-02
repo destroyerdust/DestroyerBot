@@ -44,7 +44,7 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling, role menu, birthday, giveaway and live alert tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# The scheduler, leveling, role menu, birthday, giveaway, live alert and ticket tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
@@ -153,6 +153,19 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     onEnd: 'edit' | 'delete',
     streamers: [{ platform, name, channelId, message, roleId }]
   },
+  tickets: {
+    types: [{ id, name, description, emoji, staffRoleIds: [roleIds] }],
+    panelChannelId: String,
+    panelTitle: String,
+    panelDescription: String,
+    transcriptChannelId: String,
+    maxOpenPerMember: Number,
+    autoCloseDays: Number,
+    nextNumber: Number,
+    panelMessageId: String,
+    panelPostedChannelId: String,
+    panelProblem: String
+  },
   timestamps: { createdAt, updatedAt }
 }
 ```
@@ -229,7 +242,7 @@ module.exports = {
 }
 ```
 
-Events in `events/` directory: `clientReady.js`, `guildAvailable.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+Events in `events/` directory: `channelDelete.js`, `clientReady.js`, `guildAvailable.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageCreateTicket.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `threadDelete.js`, `voiceStateUpdate.js`
 
 ### Database Query Patterns
 
@@ -369,7 +382,7 @@ Optional (feature-specific):
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays, giveaways and then live alerts at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays, giveaways, live alerts and then tickets at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
 - Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
@@ -430,6 +443,24 @@ Optional (feature-specific):
 - After an error, `ask` leaves a platform alone for longer each time, up to 30 minutes, or as long as the platform says. An error never counts as the end of a stream
 - Never log a request's URL, its answer or the original error. YouTube's key is part of the URL. `request` makes errors that are safe to log
 - YouTube allows 10,000 requests a day, so count them before you add one. `YOUTUBE_MAX_CHANNELS` limits the channels of all servers together
+- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
+
+### Tickets
+
+- The tests are split like the code: `test/ticket*.test.js`. They share a bot with a faked Discord in `test-helpers/ticketBot.js`, which is not in `test/` because Node runs every file there as a test
+- Logic in `utils/ticket/`, one file per part (`index.js` lists what other code may use), the HTML file in `utils/transcript.js`, commands in `commands/utility/ticket.js` and `commands/admin/ticket-settings.js`
+- Tickets are only in MongoDB (`models/Ticket.js`), without a JSON backup. Messages and the details from the form are never stored or logged. `isTicketThread` keeps them out of the log channel
+- Every action from a command, a button or the web panel goes through `act`. It checks the person with `getAccess`, and runs one action at a time per ticket on the ticket as it is now
+- Staff have Manage Server or a role of the ticket's type. The opener can only close
+- To close: post the transcript, save, write the note, answer, and then call `lockClosedThread`. A message in an archived thread opens it again, so nothing may be sent after that
+- `withTicket` treats an unknown channel as a deleted thread and closes the ticket. Catch errors about other channels before they get there
+- The sweep runs every 5 minutes and compares `lastActivityAt` and `warnedAt` with the settings. No job is planned, so a message or a changed setting has nothing to cancel. Before a warning, it reads the last messages from Discord, in case the bot missed some
+- `waitingOn` is `staff` if the opener or someone who isn't staff wrote last. Staff who open a ticket count as its member
+- Change one type with `updateTicketTypeAsync`, because the web panel can change another one at the same moment
+- The web panel (`DestroyerBot-web`) changes the settings, then stores a `ticket-panel` job without data. `syncPanel` posts, moves, changes or deletes the panel, and writes a problem to `panelProblem`
+- For claim, unclaim, close, reopen, add and remove, the web panel saves `request` on the ticket, clears `problem`, and stores a `ticket-request` job with `data: { ticketId }`. The bot checks the person again with their current roles. It clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
+- Only the bot changes `nextNumber`, `panelMessageId`, `panelPostedChannelId`, `panelProblem` and `openerLeft`
+- Discord reports a deleted channel without its threads, and a deleted thread only if it is in the cache. So every action, the sweep and the catch-up also notice a missing thread
 - The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging System

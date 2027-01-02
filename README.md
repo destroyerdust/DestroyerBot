@@ -174,6 +174,34 @@ Each platform needs its own keys. See [Keys for live alerts](#keys-for-live-aler
 
 The bot needs View Channel, Send Messages and Embed Links. To ping a role that not everyone can mention, it also needs Mention Everyone. `/live` is for members with Manage Server.
 
+### Tickets
+
+Members click a button to talk to staff in private. Each ticket is a private thread. It is off until an admin adds a ticket type and posts the panel.
+
+**Setup:**
+
+1. `/ticket-settings type-add` adds a type with a staff role. There can be up to 10 types, each with up to 10 staff roles (`/ticket-settings staff-role`)
+2. `/ticket-settings transcripts` sets the channel for transcripts. Use a channel that only staff can see
+3. `/ticket-settings panel` posts the message that members click
+
+**Features:**
+
+- The panel shows a button for one type, or a dropdown for several. A short form asks for a subject and details
+- Only the member, the staff of that type and people who were added can see a ticket. Anyone with Manage Threads in the panel's channel can also see every ticket
+- 1 open ticket per member, or up to 5 (`/ticket-settings limit`)
+- The member or staff can close a ticket, with the button or `/ticket close`. Only staff can claim, reopen, and add or remove people
+- Closing posts the transcript as an HTML file, then locks and archives the thread. If the transcript can't be posted, the ticket stays open and says why
+- Attachment links in a transcript stop working after a while, because Discord's links expire. The files stay in the thread
+- A ticket without messages for 7 days closes, with a warning 24 hours before. `/ticket-settings auto-close` changes this to 1 to 30 days, or turns it off. With 1 day, the warning comes 12 hours before
+- `/ticket list` shows the tickets that you can answer, with those that wait on staff first
+- `/ticket-settings status` shows every setting and any problem
+- Messages in tickets are not copied to the log channel
+- The record of a ticket is deleted 90 days after it closes, or 30 days after the bot leaves the server. The thread and the transcript stay in Discord until someone deletes them
+
+Staff are members with Manage Server and members with a staff role of that type. If a type is removed, only members with Manage Server can work on its tickets.
+
+The bot needs View Channel, Send Messages, Send Messages in Threads, Create Private Threads, Manage Threads, Embed Links, Attach Files and Read Message History. To bring in a staff role that not everyone can mention, it also needs Mention Everyone. `/ticket-settings` is for members with Manage Server.
+
 ### Permission System
 
 DestroyerBot includes a comprehensive role-based permission system that allows server administrators to control which roles can use specific commands.
@@ -285,6 +313,11 @@ An automated moderation logging system that tracks message activities in Discord
 #### Live alerts
 
 - `/live` - Tell the server when streamers go live (add, edit, remove, list, toggle, channel, message, role, on-end, status, test)
+
+#### Tickets
+
+- `/ticket` - Work on private tickets (close, claim, unclaim, reopen, add, remove, list). Members can only close their own
+- `/ticket-settings` - Choose ticket types, staff and the panel (status, type-add, type-edit, type-remove, staff-role, panel, transcripts, limit, auto-close)
 
 #### Command access
 
@@ -458,7 +491,7 @@ YouTube allows 10,000 requests a day, and each followed channel uses 288. Raise 
 
 ## Database
 
-The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, birthdays, giveaways, and live alerts. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
+The bot uses MongoDB with Mongoose for persistent data storage, including guild settings, permissions, logging configurations, member XP, birthdays, giveaways, live alerts, and tickets. Configure the `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME` environment variables to connect to your MongoDB instance.
 
 ## Logging
 

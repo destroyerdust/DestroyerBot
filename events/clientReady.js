@@ -11,6 +11,7 @@ const { startCatchingUp } = require('../utils/catchUp')
 const { startScheduler } = require('../utils/scheduler')
 const { startPlanningPosts } = require('../utils/birthday')
 const { startChecking } = require('../utils/live')
+const { startSweeping } = require('../utils/ticket')
 
 module.exports = {
   name: Events.ClientReady,
@@ -108,6 +109,7 @@ module.exports = {
     startScheduler(client)
     startPlanningPosts(client)
     startChecking(client)
+    startSweeping(client)
     await startCatchingUp(client)
   },
 }

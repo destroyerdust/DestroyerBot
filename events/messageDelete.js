@@ -1,5 +1,6 @@
 const { EmbedBuilder, AuditLogEvent, PermissionFlagsBits, Events } = require('discord.js')
 const { getLogChannelAsync, getLogMessageDeleteAsync } = require('../utils/guildSettings')
+const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
 module.exports = {
@@ -15,6 +16,8 @@ module.exports = {
     })
 
     if (!message.guild) return
+    // Tickets are private, and the log channel can have other readers
+    if (isTicketThread(message.channel)) return
 
     logger.info({ guildId: message.guild.id }, 'Handling message delete in guild')
 

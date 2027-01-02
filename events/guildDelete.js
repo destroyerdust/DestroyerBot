@@ -7,6 +7,7 @@ const leveling = require('../utils/leveling')
 const live = require('../utils/live')
 const roleMenu = require('../utils/roleMenu')
 const { runSteps } = require('../utils/runSteps')
+const ticket = require('../utils/ticket')
 
 const STEPS = [
   ['Error deleting jobs and saved roles of a server', autorole.handleGuildRemoved],
@@ -15,6 +16,7 @@ const STEPS = [
   ['Error planning the birthday cleanup of a server', birthday.handleGuildRemoved],
   ['Error cancelling the giveaways of a server', giveaway.handleGuildRemoved],
   ['Error planning the live alert cleanup of a server', live.handleGuildRemoved],
+  ['Error planning the ticket cleanup of a server', ticket.handleGuildRemoved],
 ]
 
 module.exports = {
