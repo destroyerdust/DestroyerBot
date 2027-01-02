@@ -9,7 +9,6 @@ const {
   InteractionContextType,
   MessageFlags,
 } = require('discord.js')
-const { hasCommandPermission } = require('../../utils/guildSettings')
 const logger = require('../../logger')
 
 /**
@@ -44,29 +43,6 @@ module.exports = {
     ) {
       return interaction.reply({
         content: 'I need `Manage Messages` permission to delete messages in this channel.',
-        flags: MessageFlags.Ephemeral,
-      })
-    }
-
-    // Check user permissions using role system
-    const hasPermission = hasCommandPermission(
-      interaction.guild.id,
-      interaction.commandName,
-      interaction.member
-    )
-
-    if (!hasPermission) {
-      logger.warn(
-        {
-          guildId: interaction.guild.id,
-          userId: interaction.user.id,
-          username: interaction.user.tag,
-          commandName: interaction.commandName,
-        },
-        'User blocked from using command due to role restrictions'
-      )
-      return interaction.reply({
-        content: "You don't have permission to use this command.",
         flags: MessageFlags.Ephemeral,
       })
     }

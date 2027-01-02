@@ -123,7 +123,7 @@ async function handleList(interaction) {
   try {
     const guildSettings = await getGuildSettingsAsync(interaction.guild.id)
     const permissions = guildSettings.commandPermissions
-    const disabledCommands = guildSettings.disabledCommands
+    const disabledCommands = guildSettings.disabledCommands ?? []
 
     const embed = new EmbedBuilder()
       .setTitle('Command permissions')
@@ -149,10 +149,13 @@ async function handleList(interaction) {
       }
     }
 
-    // Add default-restricted commands that aren't already configured
+    // Without roles, default-restricted commands are for the owner. Null stands for that
     for (const commandName of DEFAULT_RESTRICTED_COMMANDS) {
-      if (!allCommands.has(commandName)) {
-        allCommands.set(commandName, { roles: null, disabled: false }) // null means default-restricted, no roles
+      if (!allCommands.get(commandName)?.roles.length) {
+        allCommands.set(commandName, {
+          roles: null,
+          disabled: disabledCommands.includes(commandName),
+        })
       }
     }
 

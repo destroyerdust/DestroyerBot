@@ -78,6 +78,8 @@ const SECTION_DEFAULTS = {
 }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
+let startedChanges = 0
+let finishedChanges = 0
 
 // Ensure data directory exists for backup JSON file
 if (!fs.existsSync(DATA_DIR)) {
@@ -116,6 +118,34 @@ function saveSettings(settings) {
   } catch (error) {
     logger.error({ error: error.message }, 'Error saving guild settings')
   }
+}
+
+/**
+ * Count the changes of a function that saves to both MongoDB and JSON, for `findForSync`
+ * @param {(...args: any[]) => Promise} save
+ */
+const countChanges =
+  (save) =>
+  async (...args) => {
+    startedChanges++
+    try {
+      return await save(...args)
+    } finally {
+      finishedChanges++
+    }
+  }
+
+/**
+ * Read a guild from MongoDB to compare it with the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<{ stored: Object|null, canSync: boolean }>} `canSync` is false if the guild is
+ *   not in MongoDB, because then only the backup can restore it, or if a change overlapped with the
+ *   read, because then the backup can be newer. The next read syncs it
+ */
+async function findForSync(guildId) {
+  const finishedBefore = finishedChanges
+  const stored = await GuildSettings.findOne({ guildId })
+  return { stored, canSync: Boolean(stored) && startedChanges === finishedBefore }
 }
 
 /**
@@ -181,17 +211,17 @@ function migrateSettings() {
           guild.welcome = {}
         }
 
-        // Migrate flat properties to nested
+        // Migrate flat properties to nested, but keep nested ones, because they are newer
         if (guild.welcomeEnabled !== undefined) {
-          guild.welcome.enabled = guild.welcomeEnabled
+          guild.welcome.enabled ??= guild.welcomeEnabled
           delete guild.welcomeEnabled
         }
         if (guild.welcomeChannel !== undefined) {
-          guild.welcome.channelId = guild.welcomeChannel
+          guild.welcome.channelId ??= guild.welcomeChannel
           delete guild.welcomeChannel
         }
         if (guild.welcomeMessage !== undefined) {
-          guild.welcome.message = guild.welcomeMessage
+          guild.welcome.message ??= guild.welcomeMessage
           delete guild.welcomeMessage
         }
 
@@ -228,9 +258,11 @@ function getGuildSettings(guildId) {
         messageCreate: true,
         messageDelete: true,
       },
-      welcomeEnabled: false,
-      welcomeChannel: null,
-      welcomeMessage: 'Welcome to the server!',
+      welcome: {
+        enabled: false,
+        channelId: null,
+        message: 'Welcome to the server!',
+      },
     }
     saveSettings(settings)
   }
@@ -276,45 +308,12 @@ function getGuildSettings(guildId) {
 }
 
 /**
- * Set role permissions for a command in a guild (saves to both MongoDB and JSON)
+ * Set role permissions for a command in a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {string} commandName - Command name
  * @param {string} roleId - Role ID to add
  */
 function setCommandRole(guildId, commandName, roleId) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        const permissions = guildSettings.commandPermissions || new Map()
-        const roleIds = permissions.get(commandName) || []
-        if (!roleIds.includes(roleId)) {
-          roleIds.push(roleId)
-          permissions.set(commandName, roleIds)
-          guildSettings.commandPermissions = permissions
-          return guildSettings.save()
-        }
-      })
-      .then(() => {
-        logger.info(
-          { guildId, commandName, roleId },
-          'Command role permission added (MongoDB + JSON)'
-        )
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, commandName, roleId },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, commandName, roleId },
-      'Command role permission added (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -334,44 +333,12 @@ function setCommandRole(guildId, commandName, roleId) {
 }
 
 /**
- * Remove role permissions for a command in a guild (saves to both MongoDB and JSON)
+ * Remove role permissions for a command in a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {string} commandName - Command name
  * @param {string} roleId - Role ID to remove
  */
 function removeCommandRole(guildId, commandName, roleId) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOne({ guildId })
-      .then((guildSettings) => {
-        if (guildSettings?.commandPermissions?.has(commandName)) {
-          const permissions = guildSettings.commandPermissions
-          const roleIds = permissions.get(commandName).filter((id) => id !== roleId)
-          permissions.set(commandName, roleIds)
-          guildSettings.commandPermissions = permissions
-          return guildSettings.save()
-        }
-      })
-      .then(() => {
-        logger.info(
-          { guildId, commandName, roleId },
-          'Command role permission removed (MongoDB + JSON)'
-        )
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, commandName, roleId },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, commandName, roleId },
-      'Command role permission removed (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (settings[guildId]?.commandPermissions?.[commandName]) {
     settings[guildId].commandPermissions[commandName] = settings[guildId].commandPermissions[
@@ -419,33 +386,10 @@ function hasCommandPermission(guildId, commandName, member) {
 }
 
 /**
- * Reset all permissions for a guild (saves to both MongoDB and JSON)
+ * Reset all permissions for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  */
 function resetGuildPermissions(guildId) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOne({ guildId })
-      .then((guildSettings) => {
-        if (guildSettings) {
-          guildSettings.commandPermissions = new Map()
-          return guildSettings.save()
-        }
-      })
-      .then(() => {
-        logger.info({ guildId }, 'Guild permissions reset (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug({ guildId }, 'Guild permissions reset (JSON only - MongoDB not connected)')
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (settings[guildId]) {
     settings[guildId].commandPermissions = {}
@@ -456,33 +400,11 @@ function resetGuildPermissions(guildId) {
 }
 
 /**
- * Set the log channel for a guild (saves to both MongoDB and JSON)
+ * Set the log channel for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {string} channelId - Channel ID to set as log channel
  */
 function setLogChannel(guildId, channelId) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.channelId = channelId
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, channelId }, 'Log channel set (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, channelId },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug({ guildId, channelId }, 'Log channel set (JSON only - MongoDB not connected)')
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -513,36 +435,11 @@ function getLogChannel(guildId) {
 }
 
 /**
- * Set whether to log message creates for a guild (saves to both MongoDB and JSON)
+ * Set whether to log message creates for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setLogMessageCreate(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.messageCreate = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Log message create setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Log message create setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -573,36 +470,11 @@ function getLogMessageCreate(guildId) {
 }
 
 /**
- * Set whether to log message deletes for a guild (saves to both MongoDB and JSON)
+ * Set whether to log message deletes for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setLogMessageDelete(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.messageDelete = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Log message delete setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Log message delete setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -633,36 +505,11 @@ function getLogMessageDelete(guildId) {
 }
 
 /**
- * Set whether to log message updates for a guild (saves to both MongoDB and JSON)
+ * Set whether to log message updates for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setLogMessageUpdate(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.messageUpdate = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Log message update setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Log message update setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -695,36 +542,11 @@ function getLogMessageUpdate(guildId) {
 }
 
 /**
- * Set whether to log invite creates for a guild (saves to both MongoDB and JSON)
+ * Set whether to log invite creates for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setLogInviteCreate(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.inviteCreate = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Log invite create setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Log invite create setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -757,36 +579,11 @@ function getLogInviteCreate(guildId) {
 }
 
 /**
- * Set whether to log invite deletes for a guild (saves to both MongoDB and JSON)
+ * Set whether to log invite deletes for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setLogInviteDelete(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.logs = guildSettings.logs || {}
-        guildSettings.logs.inviteDelete = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Log invite delete setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Log invite delete setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -820,36 +617,11 @@ function getLogInviteDelete(guildId) {
 }
 
 /**
- * Set whether welcome messages are enabled for a guild (saves to both MongoDB and JSON)
+ * Set whether welcome messages are enabled for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {boolean} enable - True to enable, false to disable
  */
 function setWelcomeEnabled(guildId, enable) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.welcome = guildSettings.welcome || {}
-        guildSettings.welcome.enabled = enable
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, enable }, 'Welcome enabled setting updated (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, enable },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug(
-      { guildId, enable },
-      'Welcome enabled setting updated (JSON only - MongoDB not connected)'
-    )
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -885,33 +657,11 @@ function getWelcomeEnabled(guildId) {
 }
 
 /**
- * Set the welcome channel for a guild (saves to both MongoDB and JSON)
+ * Set the welcome channel for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {string} channelId - Channel ID to set as welcome channel
  */
 function setWelcomeChannel(guildId, channelId) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.welcome = guildSettings.welcome || {}
-        guildSettings.welcome.channelId = channelId
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, channelId }, 'Welcome channel set (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, channelId },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug({ guildId, channelId }, 'Welcome channel set (JSON only - MongoDB not connected)')
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -947,33 +697,11 @@ function getWelcomeChannel(guildId) {
 }
 
 /**
- * Set the welcome message for a guild (saves to both MongoDB and JSON)
+ * Set the welcome message for a guild in the JSON backup
  * @param {string} guildId - Guild ID
  * @param {string} message - Welcome message to set
  */
 function setWelcomeMessage(guildId, message) {
-  // Always save to MongoDB first if connected
-  if (getConnectionStatus()) {
-    GuildSettings.findOrCreate(guildId)
-      .then((guildSettings) => {
-        guildSettings.welcome = guildSettings.welcome || {}
-        guildSettings.welcome.message = message
-        return guildSettings.save()
-      })
-      .then(() => {
-        logger.info({ guildId, message }, 'Welcome message set (MongoDB + JSON)')
-      })
-      .catch((error) => {
-        logger.error(
-          { error: error.message, guildId, message },
-          'Error saving to MongoDB, JSON backup preserved'
-        )
-      })
-  } else {
-    logger.debug({ guildId, message }, 'Welcome message set (JSON only - MongoDB not connected)')
-  }
-
-  // Then save to JSON as backup
   const settings = loadSettings()
   if (!settings[guildId]) {
     settings[guildId] = {
@@ -1386,6 +1114,33 @@ async function setLogChannelAsync(guildId, channelId) {
 }
 
 /**
+ * Read a guild from MongoDB, and update its permissions, logs and welcome settings in the backup.
+ * The web panel only writes to MongoDB, and a migration moves the backup away.
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<Object|null>} The stored settings
+ */
+async function findSettingsAndSyncBackup(guildId) {
+  const { stored, canSync } = await findForSync(guildId)
+  if (!canSync) return stored
+  const { commandPermissions, disabledCommands, logs, welcome } = stored.toObject({
+    flattenMaps: true,
+  })
+  delete logs?._id
+  delete welcome?._id
+  const settings = loadSettings()
+  const backup = settings[guildId]
+  // Through JSON, because the file has no keys for undefined values
+  const current = JSON.parse(
+    JSON.stringify({ ...backup, guildId, commandPermissions, disabledCommands, logs, welcome })
+  )
+  if (!isDeepStrictEqual(current, backup)) {
+    settings[guildId] = current
+    saveSettings(settings)
+  }
+  return stored
+}
+
+/**
  * Get the log channel for a guild (async, MongoDB primary)
  * @param {string} guildId - Guild ID
  * @returns {Promise<string|null>} Log channel ID or null if not set
@@ -1393,7 +1148,7 @@ async function setLogChannelAsync(guildId, channelId) {
 async function getLogChannelAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.channelId || null
     } else {
       // Fallback to JSON
@@ -1447,7 +1202,7 @@ async function setLogMessageCreateAsync(guildId, enable) {
 async function getLogMessageCreateAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.messageCreate ?? true
     } else {
       // Fallback to JSON
@@ -1501,7 +1256,7 @@ async function setLogMessageDeleteAsync(guildId, enable) {
 async function getLogMessageDeleteAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.messageDelete ?? true
     } else {
       // Fallback to JSON
@@ -1555,7 +1310,7 @@ async function setLogMessageUpdateAsync(guildId, enable) {
 async function getLogMessageUpdateAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.messageUpdate ?? true
     } else {
       // Fallback to JSON
@@ -1609,7 +1364,7 @@ async function setLogInviteCreateAsync(guildId, enable) {
 async function getLogInviteCreateAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.inviteCreate ?? true
     } else {
       // Fallback to JSON
@@ -1663,7 +1418,7 @@ async function setLogInviteDeleteAsync(guildId, enable) {
 async function getLogInviteDeleteAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.logs?.inviteDelete ?? true
     } else {
       // Fallback to JSON
@@ -1717,7 +1472,7 @@ async function setWelcomeEnabledAsync(guildId, enable) {
 async function getWelcomeEnabledAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.welcome?.enabled ?? false
     } else {
       // Fallback to JSON
@@ -1809,7 +1564,7 @@ async function setWelcomeChannelAsync(guildId, channelId) {
 async function getWelcomeChannelAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.welcome?.channelId || null
     } else {
       // Fallback to JSON
@@ -1863,7 +1618,7 @@ async function setWelcomeMessageAsync(guildId, message) {
 async function getWelcomeMessageAsync(guildId) {
   try {
     if (getConnectionStatus()) {
-      const settings = await GuildSettings.findOne({ guildId })
+      const settings = await findSettingsAndSyncBackup(guildId)
       return settings?.welcome?.message || 'Welcome to the server!'
     } else {
       // Fallback to JSON
@@ -2135,9 +1890,9 @@ async function getAutoroleAsync(guildId) {
       logger.warn('MongoDB not connected, using JSON fallback')
       return backup
     }
-    const settings = await GuildSettings.findOne({ guildId })
-    const autorole = { ...AUTOROLE_DEFAULTS, ...settings?.autorole?.toObject() }
-    if (!isDeepStrictEqual(autorole, backup)) saveAutorole(guildId, autorole)
+    const { stored, canSync } = await findForSync(guildId)
+    const autorole = { ...AUTOROLE_DEFAULTS, ...stored?.autorole?.toObject() }
+    if (canSync && !isDeepStrictEqual(autorole, backup)) saveAutorole(guildId, autorole)
     return autorole
   } catch (error) {
     logger.error(
@@ -2180,7 +1935,7 @@ function readSectionAndSyncBackup(guildId, section, stored) {
   const current = { ...defaults, ...stored?.[section]?.toObject() }
   const settings = loadSettings()
   const backup = { ...defaults, ...settings[guildId]?.[section] }
-  if (!isDeepStrictEqual(current, backup)) {
+  if (stored && !isDeepStrictEqual(current, backup)) {
     settings[guildId] = {
       guildId,
       commandPermissions: {},
@@ -2445,33 +2200,33 @@ module.exports = {
 
   // New async MongoDB-based functions
   getGuildSettingsAsync,
-  setCommandRoleAsync,
-  removeCommandRoleAsync,
+  setCommandRoleAsync: countChanges(setCommandRoleAsync),
+  removeCommandRoleAsync: countChanges(removeCommandRoleAsync),
   isCommandDisabledAsync,
-  disableCommandAsync,
-  enableCommandAsync,
+  disableCommandAsync: countChanges(disableCommandAsync),
+  enableCommandAsync: countChanges(enableCommandAsync),
   hasCommandPermissionAsync,
-  resetGuildPermissionsAsync,
-  setLogChannelAsync,
+  resetGuildPermissionsAsync: countChanges(resetGuildPermissionsAsync),
+  setLogChannelAsync: countChanges(setLogChannelAsync),
   getLogChannelAsync,
-  setLogMessageCreateAsync,
+  setLogMessageCreateAsync: countChanges(setLogMessageCreateAsync),
   getLogMessageCreateAsync,
-  setLogMessageDeleteAsync,
+  setLogMessageDeleteAsync: countChanges(setLogMessageDeleteAsync),
   getLogMessageDeleteAsync,
-  setLogMessageUpdateAsync,
+  setLogMessageUpdateAsync: countChanges(setLogMessageUpdateAsync),
   getLogMessageUpdateAsync,
-  setLogInviteCreateAsync,
+  setLogInviteCreateAsync: countChanges(setLogInviteCreateAsync),
   getLogInviteCreateAsync,
-  setLogInviteDeleteAsync,
+  setLogInviteDeleteAsync: countChanges(setLogInviteDeleteAsync),
   getLogInviteDeleteAsync,
-  setWelcomeEnabledAsync,
+  setWelcomeEnabledAsync: countChanges(setWelcomeEnabledAsync),
   getWelcomeEnabledAsync,
-  setWelcomeChannelAsync,
+  setWelcomeChannelAsync: countChanges(setWelcomeChannelAsync),
   getWelcomeChannelAsync,
-  setWelcomeMessageAsync,
+  setWelcomeMessageAsync: countChanges(setWelcomeMessageAsync),
   getWelcomeMessageAsync,
   getAutoroleAsync,
-  updateAutoroleAsync,
+  updateAutoroleAsync: countChanges(updateAutoroleAsync),
   getLevelingAsync,
   getCachedLevelingAsync,
   updateLevelingAsync,

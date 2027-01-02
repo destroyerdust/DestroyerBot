@@ -9,6 +9,7 @@ const {
   enableCommandAsync,
   isCommandDisabledAsync,
   getGuildSettingsAsync,
+  DEFAULT_RESTRICTED_COMMANDS,
 } = require('../../utils/guildSettings')
 const logger = require('../../logger')
 
@@ -145,6 +146,8 @@ module.exports = {
         let permissionInfo = ''
         if (permissions.length > 0) {
           permissionInfo = `\nRestricted to: ${permissions.map((roleId) => `<@&${roleId}>`).join(', ')}`
+        } else if (DEFAULT_RESTRICTED_COMMANDS.has(commandName)) {
+          permissionInfo = '\nServer owner only (default).'
         } else {
           permissionInfo = '\nNo role restrictions.'
         }
