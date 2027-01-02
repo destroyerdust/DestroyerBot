@@ -333,7 +333,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Tickets
 
-- The tests are split like the code: `test/ticket*.test.js`. They share a bot with a faked Discord in `test-helpers/ticketBot.js`, which is not in `test/` because Node runs every file there as a test
 - Logic in `utils/ticket/`, one file per part (`index.js` lists what other code may use), the HTML file in `utils/transcript.js`, commands in `commands/utility/ticket.js` and `commands/admin/ticket-settings.js`
 - Tickets are only in MongoDB (`models/Ticket.js`), without a JSON backup. Messages and the details from the form are never stored or logged. `isTicketThread` keeps them out of the log channel
 - Every action from a command, a button or the web panel goes through `act`. It checks the person with `getAccess`, and runs one action at a time per ticket on the ticket as it is now
@@ -357,6 +356,10 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 ## Debugging
 
 Unless `NODE_ENV` is `production`, the bot turns on MongoDB profiling and logs slow queries (`events/clientReady.js`).
+
+## Tests
+
+The tests of birthdays, giveaways, live alerts and tickets are split over several files. Each feature has a bot with a faked Discord in `test-helpers/`. Helpers are not in `test/`, because Node runs every file there as a test. Every test file has its own database, because they run at the same time.
 
 ## Code Style
 
