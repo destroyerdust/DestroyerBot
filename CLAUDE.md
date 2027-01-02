@@ -57,7 +57,7 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
 ### Startup and interactions
 
 1. `index.js` loads every `.js` file under `commands/` into `client.commands`, keyed by `data.name`, and registers every file in `events/`. Then it logs in
-2. `events/clientReady.js` connects to MongoDB, copies the JSON backup into an empty database (`utils/migrateToMongoDB.js`, which still loses the log channel, log events and welcome settings), and starts the scheduler, the birthday planner, the live checks, the ticket sweep and the catch-up
+2. `events/clientReady.js` connects to MongoDB, copies the JSON backup into an empty database (`utils/migrateToMongoDB.js`), and starts the scheduler, the birthday planner, the live checks, the ticket sweep and the catch-up
 3. `events/interactionCreate.js` handles every interaction:
    - Autocomplete goes to `command.autocomplete(interaction)`
    - Buttons, dropdowns and forms go to `command.handleComponent(interaction, args)`. See "Buttons, Dropdowns and Forms"

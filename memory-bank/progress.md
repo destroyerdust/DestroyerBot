@@ -24,6 +24,3 @@ Last updated: January 2, 2027
 ## Known limits
 
 - Edits and deletions are only logged for messages in the bot's cache
-- `/clean` also checks the roles in `data/guildSettings.json`. If that file is missing or old, members with an allowed role can be refused
-- Copying the JSON backup into an empty database loses the log channel, log events and welcome settings, because `utils/migrateToMongoDB.js` reads their old field names
-- After the last role is removed from `/kick`, `/clean` or `/setnick`, `/permission list` shows "Everyone", but only the server owner can use the command
