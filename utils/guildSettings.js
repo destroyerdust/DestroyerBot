@@ -181,17 +181,17 @@ function migrateSettings() {
           guild.welcome = {}
         }
 
-        // Migrate flat properties to nested
+        // Migrate flat properties to nested, but keep nested ones, because they are newer
         if (guild.welcomeEnabled !== undefined) {
-          guild.welcome.enabled = guild.welcomeEnabled
+          guild.welcome.enabled ??= guild.welcomeEnabled
           delete guild.welcomeEnabled
         }
         if (guild.welcomeChannel !== undefined) {
-          guild.welcome.channelId = guild.welcomeChannel
+          guild.welcome.channelId ??= guild.welcomeChannel
           delete guild.welcomeChannel
         }
         if (guild.welcomeMessage !== undefined) {
-          guild.welcome.message = guild.welcomeMessage
+          guild.welcome.message ??= guild.welcomeMessage
           delete guild.welcomeMessage
         }
 
@@ -228,9 +228,11 @@ function getGuildSettings(guildId) {
         messageCreate: true,
         messageDelete: true,
       },
-      welcomeEnabled: false,
-      welcomeChannel: null,
-      welcomeMessage: 'Welcome to the server!',
+      welcome: {
+        enabled: false,
+        channelId: null,
+        message: 'Welcome to the server!',
+      },
     }
     saveSettings(settings)
   }

@@ -71,13 +71,9 @@ async function migrateSettings() {
           guildId,
           commandPermissions: settings.commandPermissions || {},
           disabledCommands: settings.disabledCommands || [], // Will be empty initially
-          logs: {
-            channelId: settings.logChannel || null,
-            messageCreate:
-              settings.logMessageCreate !== undefined ? settings.logMessageCreate : true,
-            messageDelete:
-              settings.logMessageDelete !== undefined ? settings.logMessageDelete : true,
-          },
+          // utils/guildSettings.js moves older log and welcome fields here when it loads
+          logs: settings.logs ?? {},
+          welcome: settings.welcome,
           autorole: settings.autorole,
           leveling: settings.leveling,
           birthday: settings.birthday,
