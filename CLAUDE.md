@@ -206,7 +206,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 - `utils/guildSettings.js` - Guild settings. See "Guild settings"
 - `utils/database.js` - MongoDB connection and index statistics
-- `utils/runCommand.js` - Defers a command, runs it, and tells the user when it fails. The birthday, giveaway, live and ticket commands use it
+- `utils/runCommand.js` - Defers a command, runs it, sends the text or message it returns, and tells the user when it fails. The leveling, birthday, giveaway, live and ticket commands use it
 - `utils/runInOrder.js` - Queues work that must not overlap
 - `utils/scheduler.js` - Jobs that survive a restart. See "Scheduled Jobs"
 - `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes

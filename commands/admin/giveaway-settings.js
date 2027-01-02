@@ -91,14 +91,8 @@ module.exports = {
       { guildId: guild.id, subcommand, userId: user.id },
       'Giveaway settings command used'
     )
-    await runCommand(
-      interaction,
-      async (reply) => {
-        const answer = await subcommands[subcommand](interaction)
-        if (typeof answer === 'string') await reply(answer)
-        else await interaction.editReply(answer)
-      },
-      { unavailable: UNAVAILABLE }
-    )
+    await runCommand(interaction, () => subcommands[subcommand](interaction), {
+      unavailable: UNAVAILABLE,
+    })
   },
 }

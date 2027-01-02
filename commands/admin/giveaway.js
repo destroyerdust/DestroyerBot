@@ -215,14 +215,7 @@ module.exports = {
     const { guild, options, user } = interaction
     const subcommand = options.getSubcommand()
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Giveaway command used')
-    await runCommand(
-      interaction,
-      async () => {
-        const answer = await run(interaction)
-        await interaction.editReply(typeof answer === 'string' ? { content: answer } : answer)
-      },
-      { unavailable: UNAVAILABLE }
-    )
+    await runCommand(interaction, () => run(interaction), { unavailable: UNAVAILABLE })
   },
 
   handleComponent: handleClick,

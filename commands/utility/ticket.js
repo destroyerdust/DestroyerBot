@@ -180,12 +180,8 @@ module.exports = {
       interaction,
       async (reply) => {
         // During a Discord outage every channel and role would look deleted
-        if (!getConnectionStatus() || !guild.available) return reply(UNAVAILABLE)
-        if (subcommand === 'list') {
-          const answer = await list(interaction)
-          await interaction.editReply(typeof answer === 'string' ? { content: answer } : answer)
-          return
-        }
+        if (!getConnectionStatus() || !guild.available) return UNAVAILABLE
+        if (subcommand === 'list') return list(interaction)
         const { answer, problem, isClosed, ticketId } = await run(interaction, subcommand)
         await reply(problem ?? answer)
         if (isClosed) await lockClosedThread(guild, ticketId)

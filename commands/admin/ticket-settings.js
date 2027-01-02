@@ -439,12 +439,13 @@ module.exports = {
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Ticket settings command used')
     await runCommand(
       interaction,
-      async (reply) => {
+      async () => {
         // During a Discord outage every channel and role would look deleted
-        if (!guild.available) return reply(UNAVAILABLE)
+        if (!guild.available) return UNAVAILABLE
         const settings = await getTicketsAsync(guild.id)
-        if (subcommand === 'status') await showStatus(interaction, settings)
-        else await reply(await run(interaction, settings))
+        return subcommand === 'status'
+          ? showStatus(interaction, settings)
+          : run(interaction, settings)
       },
       { unavailable: UNAVAILABLE }
     )

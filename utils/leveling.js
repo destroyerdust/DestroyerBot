@@ -454,16 +454,16 @@ async function getLeaderboard(guildId, wantedPage) {
 /**
  * Run a command that needs leveling to be on, and tell the user when it is off or unavailable
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {(settings: Object, reply: (content: string) => Promise) => Promise} run - `reply` is private
- * @param {{isPublic?: boolean}} [options] - Whether `interaction.editReply` is public
+ * @param {(settings: Object, reply: Function) => Promise<string|Object|void>} run - As in `runCommand`
+ * @param {{isPublic?: boolean}} [options] - Whether messages are public
  */
 async function runLevelingCommand(interaction, run, { isPublic } = {}) {
   await runCommand(
     interaction,
     async (reply) => {
       const settings = await getLevelingAsync(interaction.guild.id)
-      if (!settings.enabled) await reply('Leveling is turned off in this server.')
-      else await run(settings, reply)
+      if (!settings.enabled) return 'Leveling is turned off in this server.'
+      return run(settings, reply)
     },
     { unavailable: UNAVAILABLE, isPublic }
   )

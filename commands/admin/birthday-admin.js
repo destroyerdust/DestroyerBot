@@ -255,11 +255,10 @@ module.exports = {
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Birthday admin command used')
     await runCommand(
       interaction,
-      async (reply) => {
+      async () => {
         const settings = await getBirthdayAsync(guild.id)
-        if (subcommand === 'status') {
-          await interaction.editReply({ embeds: [buildStatus(guild, settings)] })
-        } else await reply(await subcommands[subcommand](interaction, settings))
+        if (subcommand === 'status') return { embeds: [buildStatus(guild, settings)] }
+        return subcommands[subcommand](interaction, settings)
       },
       { unavailable: UNAVAILABLE }
     )

@@ -499,12 +499,7 @@ module.exports = {
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Live command used')
     await runCommand(
       interaction,
-      async (reply) => {
-        const settings = await getLiveAsync(guild.id)
-        const answer = await subcommands[subcommand](interaction, settings)
-        if (answer.embeds) await interaction.editReply(answer)
-        else await reply(answer)
-      },
+      async () => subcommands[subcommand](interaction, await getLiveAsync(guild.id)),
       { unavailable: UNAVAILABLE }
     )
   },
