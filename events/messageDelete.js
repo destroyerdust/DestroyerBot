@@ -1,5 +1,5 @@
 const { EmbedBuilder, AuditLogEvent, PermissionFlagsBits, Events } = require('discord.js')
-const { getLogChannelAsync, getLogMessageDeleteAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
 const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
@@ -21,7 +21,9 @@ module.exports = {
 
     logger.info({ guildId: message.guild.id }, 'Handling message delete in guild')
 
-    const logChannelId = await getLogChannelAsync(message.guild.id)
+    const { channelId: logChannelId, messageDelete: shouldLog } = await getLogsAsync(
+      message.guild.id
+    )
     logger.debug({ guildId: message.guild.id, logChannelId }, 'Retrieved log channel ID')
 
     if (!logChannelId) {
@@ -35,7 +37,6 @@ module.exports = {
       return
     }
 
-    const shouldLog = await getLogMessageDeleteAsync(message.guild.id)
     if (!shouldLog) {
       logger.debug({ guildId: message.guild.id }, 'Message delete logging disabled, skipping')
       return

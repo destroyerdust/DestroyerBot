@@ -3,6 +3,7 @@ const {
   EmbedBuilder,
   InteractionContextType,
   SlashCommandBuilder,
+  time,
 } = require('discord.js')
 const logger = require('../../logger')
 const Giveaway = require('../../models/Giveaway')
@@ -14,7 +15,7 @@ const {
   NO_WINNER,
   UNAVAILABLE,
   askToCancel,
-  canPostIn,
+  isPostChannel,
   create,
   end,
   findGiveaway,
@@ -23,7 +24,6 @@ const {
   listMembers,
   mayHost,
   reroll,
-  timestamp,
 } = require('../../utils/giveaway')
 const { runCommand } = require('../../utils/runCommand')
 
@@ -67,7 +67,7 @@ const subcommands = {
     const requiredRoleId = options.getRole('required-role')?.id ?? null
     if (requiredRoleId === guild.id) return "The required role can't be @everyone."
     const target = options.getChannel('channel') ?? channel
-    if (!canPostIn(target)) {
+    if (!isPostChannel(target)) {
       return 'Giveaways need a text channel. Pick one with the `channel` option.'
     }
 
@@ -83,7 +83,7 @@ const subcommands = {
       endsAt: new Date(Date.now() + duration),
     })
     if (problem) return problem
-    return `Started **${prize}** in <#${target.id}>. It ends ${timestamp(giveaway.endsAt, 'R')}.`
+    return `Started **${prize}** in <#${target.id}>. It ends ${time(giveaway.endsAt, 'R')}.`
   },
 
   async list({ guild }) {
@@ -91,7 +91,7 @@ const subcommands = {
     if (giveaways.length === 0) return 'This server has no active giveaways.'
     const lines = giveaways.map(
       (giveaway) =>
-        `**${giveaway.prize}**: [open post](${getPostUrl(giveaway)}), ends ${timestamp(giveaway.endsAt, 'R')}`
+        `**${giveaway.prize}**: [open post](${getPostUrl(giveaway)}), ends ${time(giveaway.endsAt, 'R')}`
     )
     const embed = new EmbedBuilder()
       .setTitle('Active giveaways')
@@ -215,14 +215,7 @@ module.exports = {
     const { guild, options, user } = interaction
     const subcommand = options.getSubcommand()
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Giveaway command used')
-    await runCommand(
-      interaction,
-      async () => {
-        const answer = await run(interaction)
-        await interaction.editReply(typeof answer === 'string' ? { content: answer } : answer)
-      },
-      { unavailable: UNAVAILABLE }
-    )
+    await runCommand(interaction, () => run(interaction), { unavailable: UNAVAILABLE })
   },
 
   handleComponent: handleClick,

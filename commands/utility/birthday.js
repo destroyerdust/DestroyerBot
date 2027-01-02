@@ -10,63 +10,63 @@ const {
   setBirthday,
   setPrivacy,
 } = require('../../utils/birthday')
-const { getToday } = require('../../utils/birthdayDates')
 const { getConnectionStatus } = require('../../utils/database')
 const { getBirthdayAsync } = require('../../utils/guildSettings')
 const { runCommand } = require('../../utils/runCommand')
+const { getToday } = require('../../utils/zonedDates')
 
 const PUBLIC_SUBCOMMANDS = ['show', 'upcoming']
 
 const subcommands = {
-  async set({ guild, options, user }, reply) {
+  async set({ guild, options, user }) {
     const { problem, date } = await setBirthday({ guildId: guild.id, userId: user.id }, options)
-    if (problem) return reply(problem)
+    if (problem) return problem
     const aboutAge = ' Your age is only shown if you turn that on with `/birthday privacy`.'
-    return reply(`Your birthday is saved as ${date}.${options.getInteger('year') ? aboutAge : ''}`)
+    return `Your birthday is saved as ${date}.${options.getInteger('year') ? aboutAge : ''}`
   },
 
-  async remove({ guild, user }, reply) {
+  async remove({ guild, user }) {
     const removed = await removeBirthday({ guildId: guild.id, userId: user.id })
-    return reply(removed ? 'Your birthday was deleted.' : "You haven't saved a birthday.")
+    return removed ? 'Your birthday was deleted.' : "You haven't saved a birthday."
   },
 
-  async show(interaction, reply) {
+  async show(interaction) {
     const { guild, options } = interaction
     const user = options.getUser('user') ?? interaction.user
     const birthday = await findBirthday({ guildId: guild.id, userId: user.id })
     if (!birthday || (birthday.hidden && user.id !== interaction.user.id)) {
-      return reply(`${user.username} has no birthday to show.`)
+      return `${user.username} has no birthday to show.`
     }
     const settings = await getBirthdayAsync(guild.id)
     const age = getShownAge(birthday, settings, getToday(settings.timezone))
     const content = `${user.username}'s birthday is ${formatDate(birthday)}.${age === null ? '' : ` Age: ${age}.`}`
-    return birthday.hidden ? reply(content) : interaction.editReply({ content })
+    return birthday.hidden ? content : { content }
   },
 
-  async upcoming(interaction, reply) {
+  async upcoming(interaction) {
     const { guild } = interaction
     const { timezone } = await getBirthdayAsync(guild.id)
     const birthdays = await getUpcoming(guild.id, getToday(timezone))
     if (birthdays.length === 0) {
-      return reply('No birthdays saved yet. Add yours with `/birthday set`.')
+      return 'No birthdays saved yet. Add yours with `/birthday set`.'
     }
     const lines = birthdays.map((birthday) => `**${formatDate(birthday)}:** <@${birthday.userId}>`)
     const embed = new EmbedBuilder()
       .setTitle('Upcoming birthdays')
       .setColor(0x5865f2)
       .setDescription(lines.join('\n'))
-    return interaction.editReply({ embeds: [embed] })
+    return { embeds: [embed] }
   },
 
-  async privacy({ guild, options, user }, reply) {
+  async privacy({ guild, options, user }) {
     const showAge = options.getBoolean('show-age')
     const hidden = options.getBoolean('hidden')
     if (showAge === null && hidden === null) {
-      return reply('Choose at least one of show-age or hidden.')
+      return 'Choose at least one of show-age or hidden.'
     }
     const changes = { ...(showAge !== null && { showAge }), ...(hidden !== null && { hidden }) }
     if (!(await setPrivacy({ guildId: guild.id, userId: user.id }, changes))) {
-      return reply('Save your birthday first with `/birthday set`.')
+      return 'Save your birthday first with `/birthday set`.'
     }
     const answers = []
     if (showAge !== null) {
@@ -79,7 +79,7 @@ const subcommands = {
           : 'You appear in `/birthday show` and `/birthday upcoming`.'
       )
     }
-    return reply(answers.join(' '))
+    return answers.join(' ')
   },
 }
 
@@ -121,10 +121,10 @@ module.exports = {
     const subcommand = interaction.options.getSubcommand()
     await runCommand(
       interaction,
-      async (reply) => {
+      async () => {
         // Otherwise a query would wait 10 seconds for the connection
-        if (!getConnectionStatus()) await reply(UNAVAILABLE)
-        else await subcommands[subcommand](interaction, reply)
+        if (!getConnectionStatus()) return UNAVAILABLE
+        return subcommands[subcommand](interaction)
       },
       { unavailable: UNAVAILABLE, isPublic: PUBLIC_SUBCOMMANDS.includes(subcommand) }
     )

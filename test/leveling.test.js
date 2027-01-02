@@ -845,8 +845,10 @@ for (const [name, start] of [
         await settingsRead.started
         await new Promise(setImmediate)
         settingsRead.letNewCallsPass()
-        await leave()
+        const left = leave()
+        await waitForOverlap()
         settingsRead.release()
+        await left
         await settled()
         assert.ok((await xpOf()) > (hasXp ? 300 : 0))
         assert.equal(await inGuild(), false)

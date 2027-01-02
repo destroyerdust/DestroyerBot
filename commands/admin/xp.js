@@ -128,13 +128,13 @@ module.exports = {
       const action = options.getSubcommand()
       const user = options.getUser('user')
       if (!user) return confirmServerReset(interaction)
-      if (user.bot) return reply("Bots can't earn XP.")
+      if (user.bot) return "Bots can't earn XP."
 
       const ids = { guildId: guild.id, userId: user.id }
       const member = options.getMember('user')
       if (action === 'reset') {
         const hadXp = (await resetXp(ids)) > 0
-        if (!hadXp && !member) return reply(`${user.username} hasn't earned any XP yet.`)
+        if (!hadXp && !member) return `${user.username} hasn't earned any XP yet.`
         await reply(
           hadXp
             ? `The XP of ${user.username} was reset.`
@@ -145,13 +145,11 @@ module.exports = {
         return
       }
 
-      if (!member) return reply(`${user.username} isn't in this server.`)
+      if (!member) return `${user.username} isn't in this server.`
       const amount = options.getInteger('amount')
       const isLevels = options.getString('unit') === 'levels'
       if (isLevels && action === 'set' && amount > settings.maxLevel) {
-        return reply(
-          `The maximum level you can set is ${settings.maxLevel}. Change it with \`/leveling max-level\`.`
-        )
+        return `The maximum level you can set is ${settings.maxLevel}. Change it with \`/leveling max-level\`.`
       }
       const { before, after } = isLevels
         ? await changeLevel(member, action, amount, settings.maxLevel)

@@ -8,6 +8,7 @@ const {
 } = require('discord.js')
 const logger = require('../../logger')
 const { getConnectionStatus } = require('../../utils/database')
+const { getEmbedProblem } = require('../../utils/discordHelpers')
 const {
   MAX_STREAMERS,
   addStreamerAsync,
@@ -24,7 +25,6 @@ const {
   getChannelId,
   getPingProblem,
   getPlatformProblems,
-  getPostProblem,
   lookUpStreamer,
   withDefaults,
 } = require('../../utils/live')
@@ -114,7 +114,7 @@ function getProblems(guild, streamers) {
     ...getPlatformProblems(keys),
     ...streamers.flatMap(({ shownName, problem, channelId, roleId }) => {
       const channel = guild.channels.cache.get(channelId)
-      const postProblem = channelId && getPostProblem(guild, channel)
+      const postProblem = channelId && getEmbedProblem(guild, channel)
       const pingProblem = roleId && getPingProblem(guild, roleId)
       return [
         problem && `${shownName} is ${problem}.`,
@@ -130,7 +130,7 @@ async function buildStatus(guild, settings) {
   const flag = (problem) => (problem ? ` (${problem})` : '')
   const streamers = await describeStreamers(settings)
   const problems = getProblems(guild, streamers)
-  const channelProblem = getPostProblem(guild, guild.channels.cache.get(channelId))
+  const channelProblem = getEmbedProblem(guild, guild.channels.cache.get(channelId))
   const description = [
     ...(problems.length > 0 ? [`**Problems**\n${fitLines(problems, MAX_PROBLEMS_LENGTH)}`] : []),
     `**Message**\n${message}`,
@@ -315,7 +315,7 @@ const subcommands = {
     const channelId = getChannelId(streamer, settings)
     if (!channelId) return 'Pick a channel first with `/live channel`.'
     const channel = guild.channels.cache.get(channelId)
-    const problem = getPostProblem(guild, channel)
+    const problem = getEmbedProblem(guild, channel)
     if (problem) return `I can't post in <#${channelId}>: it ${problem}.`
 
     const [found] = typed
@@ -499,12 +499,7 @@ module.exports = {
     logger.info({ guildId: guild.id, subcommand, userId: user.id }, 'Live command used')
     await runCommand(
       interaction,
-      async (reply) => {
-        const settings = await getLiveAsync(guild.id)
-        const answer = await subcommands[subcommand](interaction, settings)
-        if (answer.embeds) await interaction.editReply(answer)
-        else await reply(answer)
-      },
+      async () => subcommands[subcommand](interaction, await getLiveAsync(guild.id)),
       { unavailable: UNAVAILABLE }
     )
   },

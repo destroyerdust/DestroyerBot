@@ -12,8 +12,6 @@ const NOT_STAFF = 'Only staff can do that.'
 const CANT_OPEN = "I can't open tickets in that channel. Ask an admin to check my permissions."
 const MAX_REASON_LENGTH = 500
 
-const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
-
 const formatNumber = (number) => String(number).padStart(4, '0')
 
 /**
@@ -39,7 +37,7 @@ function toPlainText(guild, text) {
  * @param {bigint[]} needed - Permissions
  * @returns {string|null}
  */
-function getChannelProblem(guild, channelId, needed) {
+function getPermissionProblem(guild, channelId, needed) {
   const channel = guild.channels.cache.get(channelId)
   if (!channel) return `I can't use <#${channelId}>, because it was deleted.`
   const missing = channel.permissionsFor(guild.members.me).missing(needed)
@@ -62,10 +60,9 @@ module.exports = {
   NOT_STAFF,
   CANT_OPEN,
   MAX_REASON_LENGTH,
-  formatDays,
   formatNumber,
   isTicketThread,
   toPlainText,
-  getChannelProblem,
+  getPermissionProblem,
   createTextInput,
 }

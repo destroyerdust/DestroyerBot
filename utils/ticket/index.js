@@ -12,7 +12,6 @@ const {
   NOT_A_TICKET,
   NOT_STAFF,
   MAX_REASON_LENGTH,
-  formatDays,
   formatNumber,
   isTicketThread,
 } = require('./common')
@@ -36,7 +35,6 @@ module.exports = {
   getPanelChannelProblem,
   getTranscriptChannelProblem,
   syncPanel,
-  formatDays,
   formatNumber,
   isTicketThread,
   getStaffFilter,

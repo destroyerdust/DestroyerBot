@@ -3,6 +3,7 @@ const {
   InteractionContextType,
   SlashCommandBuilder,
   escapeMarkdown,
+  time,
 } = require('discord.js')
 const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
@@ -26,7 +27,6 @@ const MAX_LIST_LENGTH = 4000 // Discord allows 4,096, and the last line says how
 
 // Members write subjects and names, so they can't be allowed to look like a link
 const escapeText = (text) => escapeMarkdown(text).replace(/[[\]]/g, '\\$&')
-const timestamp = (date) => `<t:${Math.floor(date.getTime() / 1000)}:R>`
 
 const describeTicket = (ticket) => {
   const { closedAt, closedBy, guildId, lastActivityAt, number, openerName, status } = ticket
@@ -37,9 +37,9 @@ const describeTicket = (ticket) => {
       ? [
           `waiting on ${waitingOn}`,
           claimedBy && `claimed by ${escapeText(claimedBy.name)}`,
-          timestamp(lastActivityAt),
+          time(lastActivityAt, 'R'),
         ]
-      : [`closed by ${escapeText(closedBy.name)}`, timestamp(closedAt)]
+      : [`closed by ${escapeText(closedBy.name)}`, time(closedAt, 'R')]
   return `[#${formatNumber(number)} ${escapeText(openerName)}](${url}): ${escapeText(subject)}. ${[escapeText(typeName), ...details].filter(Boolean).join(', ')}`
 }
 
@@ -180,12 +180,8 @@ module.exports = {
       interaction,
       async (reply) => {
         // During a Discord outage every channel and role would look deleted
-        if (!getConnectionStatus() || !guild.available) return reply(UNAVAILABLE)
-        if (subcommand === 'list') {
-          const answer = await list(interaction)
-          await interaction.editReply(typeof answer === 'string' ? { content: answer } : answer)
-          return
-        }
+        if (!getConnectionStatus() || !guild.available) return UNAVAILABLE
+        if (subcommand === 'list') return list(interaction)
         const { answer, problem, isClosed, ticketId } = await run(interaction, subcommand)
         await reply(problem ?? answer)
         if (isClosed) await lockClosedThread(guild, ticketId)

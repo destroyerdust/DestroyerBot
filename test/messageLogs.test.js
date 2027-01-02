@@ -10,9 +10,11 @@ const LOG_CHANNEL = '9'
 require.cache[require.resolve('../utils/guildSettings')] = {
   loaded: true,
   exports: {
-    getLogChannelAsync: async () => LOG_CHANNEL,
-    getLogMessageCreateAsync: async () => true,
-    getLogMessageDeleteAsync: async () => true,
+    getLogsAsync: async () => ({
+      channelId: LOG_CHANNEL,
+      messageCreate: true,
+      messageDelete: true,
+    }),
   },
 }
 

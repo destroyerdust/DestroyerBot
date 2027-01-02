@@ -490,11 +490,40 @@ test('the status shows every setting and every problem', { skip }, async () => {
   assert.match(fieldsOf((await status())[0]).Panel, /because it was deleted\.$/)
 })
 
+test('the status warns about staff roles that are too large for a ticket', { skip }, async () => {
+  await setUp({
+    types: [
+      { ...supportType, staffRoleIds: [HELPER_ROLE, REPORT_ROLE] },
+      { ...reportType, staffRoleIds: [REPORT_ROLE] },
+    ],
+  })
+  const typeFields = async () => {
+    await command('ticket-settings status')
+    return fieldsOf(bot.replies.at(-1).embed)
+  }
+  bot.memberCounts = { [HELPER_ROLE]: 100, [REPORT_ROLE]: 99 }
+  assert.deepEqual(await typeFields(), {
+    Support: [
+      `Staff: <@&${HELPER_ROLE}> (100+ members), <@&${REPORT_ROLE}>`,
+      "⚠️ Discord doesn't add roles with 100 or more members to tickets, so those members don't see new ones. Use smaller roles.",
+    ].join('\n'),
+    Reports: `Staff: <@&${REPORT_ROLE}>`,
+  })
+
+  bot.refuse = (call) => call.endsWith('/member-counts') && outage()
+  assert.equal((await typeFields()).Support, `Staff: <@&${HELPER_ROLE}>, <@&${REPORT_ROLE}>`)
+})
+
 test(
   'the status fits in Discord messages when everything is as long as it can be',
   { skip },
   async () => {
-    const roleIds = Array.from({ length: 10 }, (_, i) => id(20 + i))
+    // IDs as long as they can get, of roles that are too large and can't be pinged
+    const roleIds = Array.from({ length: 10 }, (_, i) => `1844674407370955160${i}`)
+    for (const roleId of roleIds) bot.guild.roles._add(role(roleId, 1))
+    bot.memberCounts = Object.fromEntries(roleIds.map((roleId) => [roleId, 100]))
+    const everyone = bot.guild.roles.cache.get(GUILD)
+    everyone.permissions = everyone.permissions.remove(Flags.MentionEveryone)
     await setUp({
       types: Array.from({ length: 10 }, (_, i) => ({
         id: `t${i}`,

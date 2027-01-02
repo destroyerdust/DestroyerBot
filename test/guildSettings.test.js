@@ -1,6 +1,7 @@
 const { after, before, beforeEach, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { setTimeout: sleep } = require('node:timers/promises')
 
 const uri = process.env.TEST_MONGO_URI
 const skip = uri ? false : 'set TEST_MONGO_URI to a throwaway MongoDB to run this'
@@ -57,15 +58,6 @@ const restart = () => {
   return require(settingsPath)
 }
 
-const readWelcome = async ({
-  getWelcomeEnabledAsync,
-  getWelcomeChannelAsync,
-  getWelcomeMessageAsync,
-}) => ({
-  enabled: await getWelcomeEnabledAsync(GUILD),
-  channelId: await getWelcomeChannelAsync(GUILD),
-  message: await getWelcomeMessageAsync(GUILD),
-})
 const WELCOME = { enabled: true, channelId: CHANNEL, message: 'Hi {user}' }
 
 beforeEach(() => {
@@ -75,18 +67,29 @@ beforeEach(() => {
 
 describe('while MongoDB is down', () => {
   test('welcome settings survive a restart', async () => {
-    // Every message asks for the log channel, also in a server without settings
-    await settings.getLogChannelAsync(GUILD)
-    await settings.setWelcomeChannelAsync(GUILD, WELCOME.channelId)
-    await settings.setWelcomeMessageAsync(GUILD, WELCOME.message)
-    await settings.setWelcomeEnabledAsync(GUILD, true)
-    assert.deepEqual(await readWelcome(restart()), WELCOME)
+    // Every message asks for the log settings, also in a server without settings
+    await settings.getLogsAsync(GUILD)
+    for (const [key, value] of Object.entries(WELCOME)) {
+      await settings.updateWelcomeAsync(GUILD, { [key]: value })
+    }
+    assert.deepEqual(await restart().getWelcomeAsync(GUILD), WELCOME)
   })
 
   test('a restart keeps newer welcome settings over old fields in the same backup', async () => {
     const old = { welcomeEnabled: false, welcomeChannel: null, welcomeMessage: 'Old' }
     backup = JSON.stringify({ [GUILD]: { ...old, welcome: WELCOME } })
-    assert.deepEqual(await readWelcome(restart()), WELCOME)
+    assert.deepEqual(await restart().getWelcomeAsync(GUILD), WELCOME)
+  })
+
+  test('command permissions work in a backup that has none yet', async () => {
+    backup = JSON.stringify({ [GUILD]: { welcome: WELCOME } })
+    await settings.setCommandRoleAsync(GUILD, 'ping', MODERATOR)
+    await settings.disableCommandAsync(GUILD, 'log')
+    assert.deepEqual(await settings.getPermissionsAsync(GUILD), {
+      commandPermissions: { ping: [MODERATOR] },
+      disabledCommands: ['log'],
+    })
+    assert.deepEqual(await settings.getWelcomeAsync(GUILD), WELCOME)
   })
 
   const listPermissions = async () => {
@@ -156,34 +159,23 @@ describe('with MongoDB', { skip }, () => {
     }
     backup = JSON.stringify({ [GUILD]: { logs, welcome: WELCOME } })
     await runMigration()
-    assert.deepEqual(
-      {
-        channelId: await settings.getLogChannelAsync(GUILD),
-        messageCreate: await settings.getLogMessageCreateAsync(GUILD),
-        messageDelete: await settings.getLogMessageDeleteAsync(GUILD),
-        messageUpdate: await settings.getLogMessageUpdateAsync(GUILD),
-        inviteCreate: await settings.getLogInviteCreateAsync(GUILD),
-        inviteDelete: await settings.getLogInviteDeleteAsync(GUILD),
-      },
-      logs
-    )
-    assert.deepEqual(await readWelcome(settings), WELCOME)
+    assert.deepEqual(await settings.getLogsAsync(GUILD), logs)
+    assert.deepEqual(await settings.getWelcomeAsync(GUILD), WELCOME)
   })
 
   test('a restore keeps logs and welcome messages off after the dashboard turned them off', async () => {
-    await settings.setLogChannelAsync(GUILD, CHANNEL)
-    await settings.setWelcomeChannelAsync(GUILD, CHANNEL)
-    await settings.setWelcomeEnabledAsync(GUILD, true)
+    await settings.updateLogsAsync(GUILD, { channelId: CHANNEL })
+    await settings.updateWelcomeAsync(GUILD, WELCOME)
     // The dashboard only writes to MongoDB
     await GuildSettings.updateOne(
       { guildId: GUILD },
       { $set: { 'logs.channelId': null, 'welcome.enabled': false } }
     )
-    await settings.getLogChannelAsync(GUILD) // The next message in the server
+    await settings.getLogsAsync(GUILD) // The next message in the server
     await mongoose.connection.dropDatabase()
     await runMigration()
-    assert.equal(await settings.getLogChannelAsync(GUILD), null)
-    assert.equal(await settings.getWelcomeEnabledAsync(GUILD), false)
+    assert.equal((await settings.getLogsAsync(GUILD)).channelId, null)
+    assert.equal((await settings.getWelcomeAsync(GUILD)).enabled, false)
   })
 
   test('reading settings from an empty database does not overwrite the backup', async () => {
@@ -194,7 +186,7 @@ describe('with MongoDB', { skip }, () => {
       leveling: { enabled: true, xpMin: 3 },
     }
     backup = JSON.stringify({ [GUILD]: stored })
-    await settings.getLogChannelAsync(GUILD)
+    await settings.getLogsAsync(GUILD)
     await settings.getAutoroleAsync(GUILD)
     await settings.getLevelingAsync(GUILD)
     assert.deepEqual(JSON.parse(backup)[GUILD], stored)
@@ -204,7 +196,7 @@ describe('with MongoDB', { skip }, () => {
     await settings.setCommandRoleAsync(GUILD, 'log', MODERATOR)
     await settings.disableCommandAsync(GUILD, 'ping')
     backup = '{}' // A migration moves the file away
-    await settings.getLogChannelAsync(GUILD) // The next message in the server
+    await settings.getLogsAsync(GUILD) // The next message in the server
     const member = { id: MEMBER, guild: { ownerId: OWNER }, roles: { cache: new Collection() } }
     await mongoose.disconnect()
     try {
@@ -217,69 +209,47 @@ describe('with MongoDB', { skip }, () => {
 
   test('the first settings of a server are saved without an error', async () => {
     const guildIds = Array.from({ length: 10 }, (_, index) => `new-${index}`)
-    for (const guildId of guildIds) await settings.setLogChannelAsync(guildId, CHANNEL)
+    for (const guildId of guildIds) await settings.updateLogsAsync(guildId, { channelId: CHANNEL })
     assert.equal(await GuildSettings.countDocuments({ 'logs.channelId': CHANNEL }), 10)
     assert.deepEqual(errors, [])
   })
 
   test('a message does not write the backup again when nothing changed', async () => {
-    await settings.setLogChannelAsync(GUILD, CHANNEL)
-    await settings.getLogChannelAsync(GUILD)
+    await settings.updateLogsAsync(GUILD, { channelId: CHANNEL })
+    await settings.getLogsAsync(GUILD)
     const writes = backupWrites
-    await settings.getLogChannelAsync(GUILD)
+    await settings.getLogsAsync(GUILD)
     assert.equal(backupWrites, writes)
   })
 
-  /** Run `read` so that it gets the settings from before `change`, but finishes after it */
-  const overlap = async (t, read, change) => {
-    let finishRead
-    const isChanged = new Promise((resolve) => {
-      finishRead = resolve
-    })
-    const findOne = GuildSettings.findOne.bind(GuildSettings)
-    t.mock.method(
-      GuildSettings,
-      'findOne',
-      async (...args) => {
-        const old = await findOne(...args)
-        await isChanged
-        return old
-      },
-      { times: 1 }
-    )
-    const reading = read()
-    await change()
-    finishRead()
-    await reading
+  /** Hold back MongoDB's next answer to a method, so that what starts later can finish first */
+  const delayNext = (t, method) => {
+    const { collection } = GuildSettings
+    const run = collection[method].bind(collection)
+    const answerLate = async (...args) => {
+      const answer = await run(...args)
+      await sleep(50)
+      return answer
+    }
+    t.mock.method(collection, method, answerLate, { times: 1 })
   }
 
   test('a read that overlaps a change does not undo it in the backup', async (t) => {
-    await settings.setLogChannelAsync(GUILD, CHANNEL)
     await settings.updateAutoroleAsync(GUILD, { enabled: true })
-    await overlap(
-      t,
-      () => settings.getLogChannelAsync(GUILD),
-      () => settings.disableCommandAsync(GUILD, 'ping')
-    )
-    await overlap(
-      t,
-      () => settings.getAutoroleAsync(GUILD),
-      () => settings.updateAutoroleAsync(GUILD, { enabled: false })
-    )
+    delayNext(t, 'findOne')
+    await Promise.all([
+      settings.getLogsAsync(GUILD),
+      settings.disableCommandAsync(GUILD, 'ping'),
+      settings.updateAutoroleAsync(GUILD, { enabled: false }),
+    ])
     const { disabledCommands, autorole } = JSON.parse(backup)[GUILD]
-    assert.deepEqual(disabledCommands, ['ping'])
-    assert.equal(autorole.enabled, false)
+    assert.deepEqual([disabledCommands, autorole.enabled], [['ping'], false])
   })
 
-  test('a read in the middle of a change does not undo it in the backup', async (t) => {
-    await settings.setLogChannelAsync(GUILD, CHANNEL)
-    const save = GuildSettings.prototype.save
-    t.mock.method(GuildSettings.prototype, 'save', async function (...args) {
-      await settings.getLogChannelAsync(GUILD)
-      return save.apply(this, args)
-    })
-    await settings.disableCommandAsync(GUILD, 'ping')
-    assert.deepEqual(JSON.parse(backup)[GUILD].disabledCommands, ['ping'])
+  test('many messages at once need few database queries', async (t) => {
+    const { mock } = t.mock.method(GuildSettings.collection, 'findOne')
+    await Promise.all(Array.from({ length: 50 }, () => settings.getLogsAsync(GUILD)))
+    assert.ok(mock.callCount() <= 2, `${mock.callCount()} queries`)
   })
 
   const runClean = async (roleIds) => {

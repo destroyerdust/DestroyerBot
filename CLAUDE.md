@@ -68,8 +68,10 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
 `models/GuildSettings.js` holds the settings of every feature, one document per server. Commands and events read and write them through `utils/guildSettings.js`. Some features in `utils/` also query the model directly, for searches across servers and for updates that must be atomic.
 
 - The bot saves to MongoDB and to a backup, `data/guildSettings.json`. The dashboard only saves to MongoDB. The bot copies its changes to the backup the next time it reads the settings
-- Command permissions, logs, welcome messages and autorole read the backup while MongoDB is down
-- The sections in `SECTION_DEFAULTS` (leveling, birthday, giveaway, live, tickets) never read the backup. Their functions throw while MongoDB is down
+- Command permissions, logs, welcome messages and autorole read and write only the backup while MongoDB is down
+- Leveling, birthdays, giveaways, live alerts and tickets never read the backup. Their functions throw while MongoDB is down
+- Each feature has one `get...Async` function for all its settings and one `update...Async` function for the ones that change. To add a feature, add its defaults to `SECTION_DEFAULTS`
+- Reads and changes of one server run one at a time, so an old read can't undo a change in the backup. Reads that wait share one query
 
 ```javascript
 {
@@ -202,14 +204,16 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Shared helpers
 
-- `utils/guildSettings.js` - Guild settings. Use the `*Async` functions. The ones without `Async` only know the JSON backup
+- `utils/guildSettings.js` - Guild settings. See "Guild settings"
 - `utils/database.js` - MongoDB connection and index statistics
-- `utils/runCommand.js` - Defers a command, runs it, and tells the user when it fails. The birthday, giveaway, live and ticket commands use it
+- `utils/runCommand.js` - Defers a command, runs it, sends the text or message it returns, and tells the user when it fails. The leveling, birthday, giveaway, live and ticket commands use it
 - `utils/runInOrder.js` - Queues work that must not overlap
 - `utils/scheduler.js` - Jobs that survive a restart. See "Scheduled Jobs"
+- `utils/discordHelpers.js` - Gets members, tells why a role or channel can't be used, checks emoji, and deletes old posts
+- `utils/zonedDates.js` - Days and hours in a timezone
 - `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
 - `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
-- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`
+- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`. Each feature deletes only its own jobs there, so the order doesn't matter
 
 ## Important Conventions
 
@@ -263,7 +267,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - A menu that changed since it was loaded can't be saved (`optimisticConcurrency`). Use `save()`, because `updateOne` skips this check
 - The post is drawn from the menu and never read back. Every click reads the menu from MongoDB and the member from Discord
 - Clicks of one member run one at a time, so fast clicks can't leave two roles in "one" mode
-- The job that deletes a server's menus is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Autorole
 
@@ -288,11 +291,10 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - `inGuild` is false for members who left or have not accepted the server rules. Set it only from `isInGuild`, at the moment of saving
 - `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
 - The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
-- The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Birthdays
 
-- Logic in `utils/birthday.js`, date rules in `utils/birthdayDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
+- Logic in `utils/birthday.js`, birthday rules in `utils/birthdayDates.js`, timezones in `utils/zonedDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
 - Birthdays are only in MongoDB (`models/Birthday.js`), without a JSON backup. Never write them to the logs, not even which member got the birthday role
 - Saving a setting never touches a job. `syncPosts` compares the settings of every server with its planned `birthday-post` job once a minute, and replaces the job if the date, hour or timezone differ. This also covers changes in the web panel
 - The post job checks the settings again, because they can change after it was planned
@@ -303,7 +305,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Giveaways
 
-- Logic in `utils/giveaway.js`, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
+- Logic in `utils/giveaway/`, one file per part, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
 - Giveaways and entries are only in MongoDB (`models/Giveaway.js`, `models/GiveawayEntry.js`), without a JSON backup. A MongoDB expiry index deletes both at `deleteAt`
 - Status: `starting` becomes `active` or `failed`, and `active` becomes `ended` or `cancelled`. Each change is one `findOneAndUpdate` that checks the old status. If it finds nothing, something else was faster, so tell nobody twice
 - The post is drawn from the giveaway and never read back. Change it only through `updatePost`, which runs in order per giveaway and reads the giveaway inside. Otherwise an old entry count could make an ended giveaway look open
@@ -313,11 +315,10 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - Discord and the web panel share the limits and messages. Change them in both repos
 - `/giveaway` has no default permission, because Discord must show it to host roles. `mayHost` checks the member, also for the cancel button
 - Host roles are changed with `$addToSet` and `$pull`, because the web panel can change the list at the same moment
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Live Alerts
 
-- Logic in `utils/live.js`, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
+- Logic in `utils/live/`, one file per part, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
 - To add a platform, add its file to `utils/livePlatforms/index.js`, its rules to `utils/streamerNames.js` and its environment variables to the docs. The command and the checks read the list. Nothing outside the folder may branch on a platform's name
 - Settings hold only what admins chose. `LiveChannel` holds what the bot found out about a channel, once for all servers, and only the bot writes it. `LivePost` is one post. Both are only in MongoDB, without a JSON backup
 - The settings store the name from `parseStreamer`, and `LiveChannel.names` links to it, also after a rename. Keep `utils/streamerNames.js`, `test/fixtures/streamerNames.json` and the model the same in `DestroyerBot-web`
@@ -329,11 +330,9 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - After an error, `ask` leaves a platform alone for longer each time, up to 30 minutes, or as long as the platform says. An error never counts as the end of a stream
 - Never log a request's URL, its answer or the original error. YouTube's key is part of the URL. `request` makes errors that are safe to log
 - YouTube allows 10,000 requests a day, so count them before you add one. `YOUTUBE_MAX_CHANNELS` limits the channels of all servers together
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Tickets
 
-- The tests are split like the code: `test/ticket*.test.js`. They share a bot with a faked Discord in `test-helpers/ticketBot.js`, which is not in `test/` because Node runs every file there as a test
 - Logic in `utils/ticket/`, one file per part (`index.js` lists what other code may use), the HTML file in `utils/transcript.js`, commands in `commands/utility/ticket.js` and `commands/admin/ticket-settings.js`
 - Tickets are only in MongoDB (`models/Ticket.js`), without a JSON backup. Messages and the details from the form are never stored or logged. `isTicketThread` keeps them out of the log channel
 - Every action from a command, a button or the web panel goes through `act`. It checks the person with `getAccess`, and runs one action at a time per ticket on the ticket as it is now
@@ -347,7 +346,6 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 - For claim, unclaim, close, reopen, add and remove, the web panel saves `request` on the ticket, clears `problem`, and stores a `ticket-request` job with `data: { ticketId }`. The bot checks the person again with their current roles. It clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
 - Only the bot changes `nextNumber`, `panelMessageId`, `panelPostedChannelId`, `panelProblem` and `openerLeft`
 - Discord reports a deleted channel without its threads, and a deleted thread only if it is in the cache. So every action, the sweep and the catch-up also notice a missing thread
-- The cleanup of a removed server runs after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Message Logging
 
@@ -358,6 +356,10 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 ## Debugging
 
 Unless `NODE_ENV` is `production`, the bot turns on MongoDB profiling and logs slow queries (`events/clientReady.js`).
+
+## Tests
+
+The tests of birthdays, giveaways, live alerts and tickets are split over several files. Each feature has a bot with a faked Discord in `test-helpers/`. Helpers are not in `test/`, because Node runs every file there as a test. Every test file has its own database, because they run at the same time.
 
 ## Code Style
 

@@ -1,5 +1,5 @@
 const { EmbedBuilder, Events } = require('discord.js')
-const { getLogChannelAsync, getLogMessageUpdateAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
 const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
@@ -33,12 +33,8 @@ module.exports = {
     if (oldMessage.content === newMessage.content) return
 
     const guildId = newMessage.guild.id
-    const shouldLog = await getLogMessageUpdateAsync(guildId)
-
-    if (!shouldLog) return
-
-    const logChannelId = await getLogChannelAsync(guildId)
-    if (!logChannelId) return
+    const { channelId: logChannelId, messageUpdate: shouldLog } = await getLogsAsync(guildId)
+    if (!shouldLog || !logChannelId) return
 
     const logChannel = newMessage.guild.channels.cache.get(logChannelId)
     if (!logChannel) return

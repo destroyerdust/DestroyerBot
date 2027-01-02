@@ -4,20 +4,14 @@
 
 const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
-const { fetchMember } = require('../autorole')
 const { getConnectionStatus } = require('../database')
+const { fetchMember } = require('../discordHelpers')
+const { formatDays } = require('../duration')
 const { getTicketsAsync } = require('../guildSettings')
 const { runInOrder } = require('../runInOrder')
 const { getAccess, findType } = require('./access')
-const {
-  getBotActor,
-  findThread,
-  withTicket,
-  postNote,
-  actions,
-  lockClosedThread,
-} = require('./actions')
-const { HOUR_MS, DAY_MS, formatDays, isTicketThread, toPlainText } = require('./common')
+const { getBotActor, withTicket, postNote, actions, lockClosedThread } = require('./actions')
+const { HOUR_MS, DAY_MS, isTicketThread, toPlainText } = require('./common')
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000
 const RECENT_MESSAGES = 50 // Enough to skip what the bot wrote after the last person
@@ -61,20 +55,20 @@ async function handleMessage(message) {
 }
 
 /** Ask Discord for messages that the bot missed while it was offline */
-async function readMissedMessages(guild, ticket, thread) {
+async function readMissedMessages(ticket, thread) {
   const recent = await thread.messages.fetch({ limit: RECENT_MESSAGES, cache: false })
   const last = recent.find(
     (message) => isFromPerson(message) && message.createdAt > ticket.lastActivityAt
   )
-  return last ? saveActivity(guild, ticket, last) : ticket
+  return last ? saveActivity(thread.guild, ticket, last) : ticket
 }
 
 /** Warn about an open ticket in which nobody writes, or close it if the warning is old enough */
-async function checkActivity(guild, ticket, { days, notice }) {
+async function checkActivity(ticket, thread, { days, notice }) {
   if (ticket.status !== 'open') return
   const { _id, id, openerId } = ticket
-  const thread = await findThread(guild, ticket)
-  const { lastActivityAt, warnedAt } = await readMissedMessages(guild, ticket, thread)
+  const { guild } = thread
+  const { lastActivityAt, warnedAt } = await readMissedMessages(ticket, thread)
   const now = Date.now()
   const warnFrom = lastActivityAt.getTime() + days * DAY_MS - notice
   if (now < warnFrom) return
@@ -94,7 +88,7 @@ async function checkActivity(guild, ticket, { days, notice }) {
   if (now < warnedAt.getTime() + notice) return
 
   const reason = `Nobody wrote here for ${formatDays(days)}.`
-  const result = await actions.close(guild, ticket, getBotActor(guild), {
+  const result = await actions.close(ticket, thread, getBotActor(guild), {
     reason,
     quietSince: lastActivityAt,
   })
@@ -129,8 +123,8 @@ async function sweepServer(guild) {
   })
   for (const { id } of due) {
     try {
-      const { isClosed } = await withTicket(guild, id, (ticket) =>
-        checkActivity(guild, ticket, { days, notice })
+      const { isClosed } = await withTicket(guild, id, (ticket, thread) =>
+        checkActivity(ticket, thread, { days, notice })
       )
       if (isClosed) await lockClosedThread(guild, id)
     } catch (error) {

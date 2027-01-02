@@ -10,7 +10,7 @@ const {
   InteractionContextType,
 } = require('discord.js')
 const {
-  getGuildSettingsAsync,
+  getPermissionsAsync,
   resetGuildPermissionsAsync,
   setCommandRoleAsync,
   removeCommandRoleAsync,
@@ -121,9 +121,7 @@ async function handleList(interaction) {
   )
 
   try {
-    const guildSettings = await getGuildSettingsAsync(interaction.guild.id)
-    const permissions = guildSettings.commandPermissions
-    const disabledCommands = guildSettings.disabledCommands ?? []
+    const { commandPermissions, disabledCommands } = await getPermissionsAsync(interaction.guild.id)
 
     const embed = new EmbedBuilder()
       .setTitle('Command permissions')
@@ -135,7 +133,7 @@ async function handleList(interaction) {
     const allCommands = new Map()
 
     // Add configured commands
-    for (const [commandName, roleIds] of Object.entries(permissions)) {
+    for (const [commandName, roleIds] of Object.entries(commandPermissions)) {
       allCommands.set(commandName, {
         roles: roleIds,
         disabled: disabledCommands.includes(commandName),
@@ -214,7 +212,7 @@ async function handleList(interaction) {
     logger.info(
       {
         guildId: interaction.guild.id,
-        permissionCount: Object.keys(permissions).length,
+        permissionCount: Object.keys(commandPermissions).length,
       },
       'Command permissions listed successfully'
     )

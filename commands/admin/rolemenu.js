@@ -12,17 +12,19 @@ const {
 } = require('discord.js')
 const logger = require('../../logger')
 const RoleMenu = require('../../models/RoleMenu')
-const { getRoleProblem } = require('../../utils/autorole')
 const { getConnectionStatus } = require('../../utils/database')
 const {
-  UNAVAILABLE,
+  getRoleProblem,
   CANT_GIVE,
-  canPostIn,
+  getEmbedProblem,
   deletePost,
+  isUsableEmoji,
+} = require('../../utils/discordHelpers')
+const {
+  UNAVAILABLE,
   dropDeletedRoles,
   findMenu,
   handleClick,
-  isUsableEmoji,
   publish,
   syncPost,
 } = require('../../utils/roleMenu')
@@ -154,7 +156,7 @@ const menuSubcommands = {
     if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) {
       return "I can't give out any roles, because I don't have Manage Roles."
     }
-    if (!canPostIn(guild, channel)) return cantPostIn(id)
+    if (getEmbedProblem(guild, channel)) return cantPostIn(id)
     const wasPosted = Boolean(menu.messageId)
     try {
       await publish(menu, channel)

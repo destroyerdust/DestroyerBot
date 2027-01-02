@@ -10,21 +10,19 @@ const logger = require('../logger')
 const Birthday = require('../models/Birthday')
 const GuildSettings = require('../models/GuildSettings')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
-const { fetchMember, getRoleProblem } = require('./autorole')
-const {
-  MONTHS,
-  checkDate,
-  getAge,
-  getBirthdaysOn,
-  getNextDate,
-  getPostTime,
-  getToday,
-} = require('./birthdayDates')
+const { MONTHS, checkDate, getAge, getBirthdaysOn } = require('./birthdayDates')
 const { getConnectionStatus } = require('./database')
+const {
+  fetchMember,
+  getRoleProblem,
+  fetchMembers,
+  fillPlaceholdersOnce,
+  getChannelProblem,
+} = require('./discordHelpers')
 const { getBirthdayAsync } = require('./guildSettings')
-const { fetchMembers, fillPlaceholdersOnce, getChannelProblem } = require('./leveling')
 const { runInOrder } = require('./runInOrder')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
+const { getNextDate, getHourStart, getToday } = require('./zonedDates')
 
 const POST_JOB_TYPE = 'birthday-post'
 const ROLE_REMOVAL_JOB_TYPE = 'birthday-role-removal'
@@ -214,7 +212,7 @@ async function planPost(guildId, { hour, timezone }, lastBirthdayPost, jobs) {
   await scheduleJob({
     type: POST_JOB_TYPE,
     guildId,
-    runAt: getPostTime(data.date, { hour, timezone }),
+    runAt: getHourStart(data.date, { hour, timezone }),
     data,
   })
 }
@@ -259,7 +257,7 @@ async function runPost({ guildId, data: { date } }, client) {
   // The day is over, or the settings changed since the job was planned. syncPosts plans the next post
   const now = new Date()
   if (getNextDate(settings.timezone, lastBirthdayPost, now) !== date) return
-  if (getPostTime(date, settings) > now) return
+  if (getHourStart(date, settings) > now) return
 
   const { birthdays, members } = await findBirthdaysInServer(guild, date)
   const claim = await claimDay(guildId, date)
@@ -381,6 +379,7 @@ async function handleJoinOrLeave(member) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: { $in: [POST_JOB_TYPE, ROLE_REMOVAL_JOB_TYPE] }, guildId })
   await Birthday.updateMany({ guildId, leftAt: null }, { $set: { leftAt: new Date() } })
 }
 

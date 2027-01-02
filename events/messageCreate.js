@@ -1,5 +1,5 @@
 const { EmbedBuilder, Events } = require('discord.js')
-const { getLogChannelAsync, getLogMessageCreateAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
 const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
@@ -30,7 +30,9 @@ module.exports = {
 
     logger.info({ guildId: message.guild.id }, 'Handling message create in guild')
 
-    const logChannelId = await getLogChannelAsync(message.guild.id)
+    const { channelId: logChannelId, messageCreate: shouldLog } = await getLogsAsync(
+      message.guild.id
+    )
     logger.debug({ guildId: message.guild.id, logChannelId }, 'Retrieved log channel ID')
 
     if (!logChannelId) {
@@ -44,7 +46,6 @@ module.exports = {
       return
     }
 
-    const shouldLog = await getLogMessageCreateAsync(message.guild.id)
     if (!shouldLog) {
       logger.debug({ guildId: message.guild.id }, 'Message create logging disabled, skipping')
       return

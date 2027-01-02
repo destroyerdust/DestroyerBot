@@ -18,7 +18,7 @@ stub('../utils/database', { getConnectionStatus: () => connected, connectToDatab
 
 let settings
 stub('../utils/guildSettings', {
-  getWelcomeEnabledAsync: async () => false,
+  getWelcomeAsync: async () => ({ enabled: false }),
   getAutoroleAsync: async () => settings,
   updateAutoroleAsync: async (guildId, changes) => {
     settings = { ...settings, ...changes }

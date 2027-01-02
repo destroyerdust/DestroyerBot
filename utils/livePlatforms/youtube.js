@@ -1,5 +1,5 @@
-const { getNextDate, getPostTime, getToday } = require('../birthdayDates')
 const { PlatformError, askInBatches, request } = require('./request')
+const { getNextDate, getHourStart, getToday } = require('../zonedDates')
 
 const API_URL = 'https://www.googleapis.com/youtube/v3'
 const MAX_IDS = 50
@@ -10,7 +10,7 @@ const label = 'YouTube'
 function getNextMidnight() {
   const now = new Date()
   const tomorrow = getNextDate(QUOTA_TIMEZONE, getToday(QUOTA_TIMEZONE, now), now)
-  return getPostTime(tomorrow, { hour: 0, timezone: QUOTA_TIMEZONE })
+  return getHourStart(tomorrow, { hour: 0, timezone: QUOTA_TIMEZONE })
 }
 
 async function ask(resource, params) {

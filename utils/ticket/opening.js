@@ -17,7 +17,7 @@ const { getConnectionStatus } = require('../database')
 const { isRefusal } = require('../discordErrors')
 const { getTicketsAsync } = require('../guildSettings')
 const { runInOrder } = require('../runInOrder')
-const { GONE, findThread, withTicket } = require('./actions')
+const { GONE, withTicket } = require('./actions')
 const { UNAVAILABLE, CANT_OPEN, formatNumber, createTextInput } = require('./common')
 const { getPanelChannelProblem, renderPanel } = require('./panel')
 
@@ -28,9 +28,7 @@ const getLiveRoleIds = (guild, { staffRoleIds }) =>
 async function findOpenTickets(guild, openerId) {
   const open = []
   for (const ticket of await Ticket.find({ guildId: guild.id, openerId, status: 'open' })) {
-    const { problem } = await withTicket(guild, ticket.id, async (current) => {
-      await findThread(guild, current)
-    })
+    const { problem } = await withTicket(guild, ticket.id, async () => {})
     if (problem !== GONE) open.push(ticket)
   }
   return open

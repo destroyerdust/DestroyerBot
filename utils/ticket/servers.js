@@ -6,11 +6,12 @@ const { ChannelType, escapeMarkdown } = require('discord.js')
 const logger = require('../../logger')
 const Ticket = require('../../models/Ticket')
 const { getConnectionStatus } = require('../database')
-const { fetchMembers } = require('../leveling')
-const { closeWithoutThread, findThread, withTicket, postNote } = require('./actions')
+const { fetchMembers } = require('../discordHelpers')
+const { cancelJobs } = require('../scheduler')
+const { closeWithoutThread, withTicket, postNote } = require('./actions')
 const { readMissedMessages } = require('./activity')
 const { DAY_MS, isTicketThread } = require('./common')
-const { planRequests } = require('./requests')
+const { REQUEST_JOB_TYPE, planRequests } = require('./requests')
 
 const KEEP_AFTER_LEAVING_MS = 30 * DAY_MS
 
@@ -22,7 +23,7 @@ async function handleThreadDelete(thread) {
   if (!isTicketThread(thread) || !getConnectionStatus()) return
   const { guild, id: threadId } = thread
   const ticket = await Ticket.findOne({ guildId: guild.id, threadId, status: 'open' })
-  if (ticket) await withTicket(guild, ticket.id, (current) => closeWithoutThread(guild, current))
+  if (ticket) await closeWithoutThread(guild, ticket)
 }
 
 /**
@@ -32,14 +33,11 @@ async function handleThreadDelete(thread) {
 async function handleChannelDelete({ guild, type }) {
   if (type !== ChannelType.GuildText || !getConnectionStatus()) return
   for (const { id } of await Ticket.find({ guildId: guild.id, status: 'open' })) {
-    await withTicket(guild, id, async (ticket) => {
-      await findThread(guild, ticket)
-    })
+    await withTicket(guild, id, async () => {})
   }
 }
 
-async function noteOpenerLeft(guild, ticket) {
-  const thread = await findThread(guild, ticket)
+async function noteOpenerLeft(ticket, thread) {
   const name = escapeMarkdown(ticket.openerName)
   await postNote(thread, `**${name}** left the server. This ticket stays open for staff.`)
   await Ticket.updateOne({ _id: ticket._id }, { $set: { openerLeft: true } })
@@ -52,7 +50,7 @@ async function noteOpenerLeft(guild, ticket) {
 async function handleLeave({ guild, id: openerId }) {
   if (!getConnectionStatus()) return
   for (const { id } of await Ticket.find({ guildId: guild.id, openerId, status: 'open' })) {
-    await withTicket(guild, id, (ticket) => noteOpenerLeft(guild, ticket))
+    await withTicket(guild, id, noteOpenerLeft)
   }
 }
 
@@ -62,6 +60,7 @@ async function handleLeave({ guild, id: openerId }) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
+  await cancelJobs({ type: REQUEST_JOB_TYPE, guildId })
   const deleteAt = new Date(Date.now() + KEEP_AFTER_LEAVING_MS)
   await Ticket.updateMany({ guildId, deleteAt: null }, { $set: { deleteAt } })
   // Closed tickets that would be deleted later
@@ -80,9 +79,10 @@ async function handleGuildJoined(guild) {
   const members = await fetchMembers(guild, [...new Set(open.map(({ openerId }) => openerId))])
   for (const { id } of open) {
     try {
-      await withTicket(guild, id, async (ticket) => {
-        await readMissedMessages(guild, ticket, await findThread(guild, ticket))
-        if (!ticket.openerLeft && !members.has(ticket.openerId)) await noteOpenerLeft(guild, ticket)
+      await withTicket(guild, id, async (ticket, thread) => {
+        await readMissedMessages(ticket, thread)
+        if (!ticket.openerLeft && !members.has(ticket.openerId))
+          await noteOpenerLeft(ticket, thread)
       })
     } catch (error) {
       logger.warn(

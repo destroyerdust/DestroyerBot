@@ -10,7 +10,7 @@ const { runSteps } = require('../utils/runSteps')
 const ticket = require('../utils/ticket')
 
 const STEPS = [
-  ['Error deleting jobs and saved roles of a server', autorole.handleGuildRemoved],
+  ['Error deleting the autorole jobs and saved roles of a server', autorole.handleGuildRemoved],
   ['Error planning the leveling cleanup of a server', leveling.handleGuildRemoved],
   ['Error planning the role menu cleanup of a server', roleMenu.handleGuildRemoved],
   ['Error planning the birthday cleanup of a server', birthday.handleGuildRemoved],

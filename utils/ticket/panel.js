@@ -5,11 +5,11 @@
 const { ButtonStyle, PermissionFlagsBits, RESTJSONErrorCodes } = require('discord.js')
 const logger = require('../../logger')
 const { isRefusal, wasDeleted } = require('../discordErrors')
+const { deletePost, toDiscordEmoji } = require('../discordHelpers')
 const { getTicketsAsync, updateTicketsAsync } = require('../guildSettings')
-const { deletePost, toDiscordEmoji } = require('../roleMenu')
 const { runInOrder } = require('../runInOrder')
 const { MAX_RUNS, registerJobHandler } = require('../scheduler')
-const { UNAVAILABLE, toPlainText, getChannelProblem } = require('./common')
+const { UNAVAILABLE, toPlainText, getPermissionProblem } = require('./common')
 
 const PANEL_JOB_TYPE = 'ticket-panel'
 
@@ -24,7 +24,7 @@ const PANEL_PERMISSIONS = [
 ]
 
 const getPanelChannelProblem = (guild, channelId) =>
-  getChannelProblem(guild, channelId, PANEL_PERMISSIONS)
+  getPermissionProblem(guild, channelId, PANEL_PERMISSIONS)
 
 const withEmoji = ({ emoji }) => emoji && { emoji: toDiscordEmoji(emoji) }
 

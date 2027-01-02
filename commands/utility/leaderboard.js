@@ -11,10 +11,10 @@ module.exports = {
     ),
 
   execute(interaction) {
-    const run = async (settings, reply) => {
+    const run = async () => {
       const wantedPage = interaction.options.getInteger('page') ?? 1
       const { page, pages, members } = await getLeaderboard(interaction.guild.id, wantedPage)
-      if (members.length === 0) return reply('Nobody has earned any XP yet.')
+      if (members.length === 0) return 'Nobody has earned any XP yet.'
 
       const lines = members.map(({ userId, xp, position }) => {
         const { level } = getLevelProgress(xp)
@@ -25,7 +25,7 @@ module.exports = {
         .setColor(0x5865f2)
         .setDescription(lines.join('\n'))
         .setFooter({ text: `Page ${page} of ${pages}` })
-      return interaction.editReply({ embeds: [embed] })
+      return { embeds: [embed] }
     }
     return runLevelingCommand(interaction, run, { isPublic: true })
   },
