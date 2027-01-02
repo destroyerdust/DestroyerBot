@@ -1,5 +1,6 @@
 const { EmbedBuilder, Events } = require('discord.js')
-const { getLogChannelAsync, getLogMessageCreateAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
+const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
 module.exports = {
@@ -24,10 +25,14 @@ module.exports = {
       logger.debug({ messageId: message.id }, 'Skipping non-guild message')
       return
     }
+    // Tickets are private, and the log channel can have other readers
+    if (isTicketThread(message.channel)) return
 
     logger.info({ guildId: message.guild.id }, 'Handling message create in guild')
 
-    const logChannelId = await getLogChannelAsync(message.guild.id)
+    const { channelId: logChannelId, messageCreate: shouldLog } = await getLogsAsync(
+      message.guild.id
+    )
     logger.debug({ guildId: message.guild.id, logChannelId }, 'Retrieved log channel ID')
 
     if (!logChannelId) {
@@ -41,7 +46,6 @@ module.exports = {
       return
     }
 
-    const shouldLog = await getLogMessageCreateAsync(message.guild.id)
     if (!shouldLog) {
       logger.debug({ guildId: message.guild.id }, 'Message create logging disabled, skipping')
       return
@@ -69,7 +73,7 @@ module.exports = {
         { name: 'Author', value: `${author} (${message.author.id})`, inline: true },
         { name: 'Message ID', value: messageId, inline: false },
         { name: 'Timestamp', value: timestamp, inline: false },
-        { name: 'Content', value: message.content, inline: false }
+        { name: 'Content', value: message.content.slice(0, 1024) || '*No content*', inline: false }
       )
       .setColor('#57f287')
       .setTimestamp()

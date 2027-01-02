@@ -1,6 +1,7 @@
 const { Events } = require('discord.js')
 const logger = require('../logger')
 const { handleJoin } = require('../utils/autorole')
+const birthday = require('../utils/birthday')
 const leveling = require('../utils/leveling')
 
 module.exports = {
@@ -22,6 +23,15 @@ module.exports = {
       logger.error(
         { error: error.message, guildId: member.guild.id, userId: member.id },
         'Error handling a new member for leveling'
+      )
+    }
+
+    try {
+      await birthday.handleJoinOrLeave(member)
+    } catch (error) {
+      logger.error(
+        { error: error.message, guildId: member.guild.id, userId: member.id },
+        'Error keeping the birthday of a returning member'
       )
     }
   },

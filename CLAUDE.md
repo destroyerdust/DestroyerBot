@@ -4,15 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-DestroyerBot is a personal Discord bot built with Discord.js v14. Features include utility commands, gaming stats integration (WoW/Raider.IO, Pokemon TCG), server moderation tools, a role-based permission system, and message logging capabilities.
+DestroyerBot is a Discord bot for server management (welcome messages, roles, leveling, birthdays, giveaways, live alerts, tickets, message logs, command permissions) and for game and weather lookups. `README.md` describes every feature from the user's side.
 
-**Key Tech Stack:**
-
-- Discord.js v14 (slash commands, embeds, autocomplete)
-- MongoDB + Mongoose (persistent storage with optimized indexes)
-- PM2 (process management, development watch mode)
-- Pino (structured logging)
-- Node.js 20.19+ (`engines` in `package.json`)
+- Discord.js v14, CommonJS, Node.js 20.19+ (`engines` in `package.json`)
+- MongoDB with Mongoose
+- Bun installs packages and runs scripts. PM2 runs the bot
+- Pino writes the logs
 
 ## Essential Commands
 
@@ -44,53 +41,37 @@ bun run format
 bun run lint
 
 # Run the tests in test/ (Node's test runner; plain `bun test` starts Bun's own runner instead)
-# The scheduler, leveling and role menu tests are skipped unless TEST_MONGO_URI points to a throwaway MongoDB. CI provides one
+# Tests that need MongoDB are skipped unless TEST_MONGO_URI points to a throwaway one. CI provides one
 bun run test
 
 # Check the bot's JavaScript files for syntax errors (creates no build output)
 bun run build
 ```
 
-### Running Individual Commands
+`bun run dev-win` and `bun run dev-unix` start the bot without PM2 and with readable logs.
 
-- **Direct execution:** `node .` (no PM2, good for immediate testing)
-- **Windows dev with pretty logs:** `bun run dev-win` (pipes to pino-pretty)
-- **Unix dev with pretty logs:** `bun run dev-unix`
-
-### Command Deployment
-
-Discord shows a changed `SlashCommandBuilder` (name, description, options, contexts) only after `node deploy-commands.js` runs, so run it after any such change.
+Discord shows a changed `SlashCommandBuilder` (name, description, options, contexts) only after `bun deploy-commands.js` runs.
 
 ## High-Level Architecture
 
-### Bot Initialization Flow (index.js)
+### Startup and interactions
 
-1. Load environment variables from `.env`
-2. Create Discord Client with required Gateway Intents (Guilds, GuildMembers, GuildMessages, GuildPresences, GuildVoiceStates, GuildInvites, MessageContent)
-3. **Recursive Command Discovery:** Scan `commands/` directory recursively, load all `.js` files, store in `client.commands` Collection keyed by `command.data.name`
-4. **Event Handler Registration:** Load all event modules from `events/`, register as `client.on()` or `client.once()` based on `event.once` property
-5. On `clientReady` event (`events/clientReady.js`):
-   - Connect to MongoDB via `utils/database.js`
-   - Run automatic migration from JSON to MongoDB (`utils/migrateToMongoDB.js`)
-   - Enable database performance monitoring in non-production environments
-6. **Runtime Command Execution (`events/interactionCreate.js`):**
-   - Listen for `interactionCreate` events
-   - Handle autocomplete requests via `command.autocomplete(interaction)`
-   - **Permission Validation:** Check role-based permissions via `hasCommandPermissionAsync(guildId, commandName, member)` from `utils/guildSettings.js`
-   - Execute command via `command.execute(interaction)`
-   - **Buttons, dropdowns and forms:** Call `command.handleComponent(interaction, args)` of the command named at the start of the `customId`. See "Buttons, Dropdowns and Forms"
+1. `index.js` loads every `.js` file under `commands/` into `client.commands`, keyed by `data.name`, and registers every file in `events/`. Then it logs in
+2. `events/clientReady.js` connects to MongoDB, copies the JSON backup into an empty database (`utils/migrateToMongoDB.js`), and starts the scheduler, the birthday planner, the live checks, the ticket sweep and the catch-up
+3. `events/interactionCreate.js` handles every interaction:
+   - Autocomplete goes to `command.autocomplete(interaction)`
+   - Buttons, dropdowns and forms go to `command.handleComponent(interaction, args)`. See "Buttons, Dropdowns and Forms"
+   - Slash commands in a server need `hasCommandPermissionAsync` to agree. Then `command.execute(interaction)` runs
 
-### Data Persistence: Dual-Layer Architecture
+### Guild settings
 
-**MongoDB Primary + JSON Backup Strategy:**
+`models/GuildSettings.js` holds the settings of every feature, one document per server. Commands and events read and write them through `utils/guildSettings.js`. Some features in `utils/` also query the model directly, for searches across servers and for updates that must be atomic.
 
-- All guild settings stored in MongoDB (`models/GuildSettings.js`) as primary data source
-- JSON file (`data/guildSettings.json`) maintained as backup/fallback
-- All write operations update both MongoDB and JSON
-- Read operations prefer MongoDB, fall back to JSON on connection failure
-- Automatic migration on startup converts legacy JSON-only data to MongoDB
-
-**GuildSettings Model Structure:**
+- The bot saves to MongoDB and to a backup, `data/guildSettings.json`. The dashboard only saves to MongoDB. The bot copies its changes to the backup the next time it reads the settings
+- Command permissions, logs, welcome messages and autorole read and write only the backup while MongoDB is down
+- Leveling, birthdays, giveaways, live alerts and tickets never read the backup. Their functions throw while MongoDB is down
+- Each feature has one `get...Async` function for all its settings and one `update...Async` function for the ones that change. To add a feature, add its defaults to `SECTION_DEFAULTS`
+- Reads and changes of one server run one at a time, so an old read can't undo a change in the backup. Reads that wait share one query
 
 ```javascript
 {
@@ -131,30 +112,53 @@ Discord shows a changed `SlashCommandBuilder` (name, description, options, conte
     rewardMode: 'keepAll' | 'highestOnly',
     maxLevel: Number
   },
+  birthday: {
+    enabled: Boolean,
+    channelId: String,
+    message: String,
+    hour: Number,
+    timezone: String,
+    roleId: String,
+    showAge: Boolean
+  },
+  lastBirthdayPost: 'YYYY-MM-DD',
+  giveaway: {
+    hostRoleIds: [roleIds],
+    dmWinners: Boolean
+  },
+  live: {
+    enabled: Boolean,
+    channelId: String,
+    message: String,
+    roleId: String,
+    onEnd: 'edit' | 'delete',
+    streamers: [{ platform, name, channelId, message, roleId }]
+  },
+  tickets: {
+    types: [{ id, name, description, emoji, staffRoleIds: [roleIds] }],
+    panelChannelId: String,
+    panelTitle: String,
+    panelDescription: String,
+    transcriptChannelId: String,
+    maxOpenPerMember: Number,
+    autoCloseDays: Number,
+    nextNumber: Number,
+    panelMessageId: String,
+    panelPostedChannelId: String,
+    panelProblem: String
+  },
   timestamps: { createdAt, updatedAt }
 }
 ```
 
-**Indexes:** Defined by name in `models/GuildSettings.js` (`guild_disabled_commands`, `guild_log_channel`, `guild_welcome_settings` and others).
-
 ### Permission System
 
-**Role-Based Access Control (RBAC):**
+- The server owner can use every command
+- A command that `/togglecommand` turned off is blocked for everyone else, whatever its roles
+- A command with roles (`/permission set`) needs one of them
+- A command without roles is open to everyone, except the ones in `DEFAULT_RESTRICTED_COMMANDS` (`kick`, `clean`, `setnick`), which are for the owner
 
-- Permissions stored per-guild in `commandPermissions` Map
-- **Default-Restricted Commands:** `['kick', 'clean', 'setnick']` (defined in `utils/guildSettings.js:13`)
-- Server owner always bypasses all permission checks
-- If a command has no configured roles AND is not default-restricted → everyone can use it
-- If a command has no configured roles AND is default-restricted → only owner can use it
-- If a command has configured roles → only users with those roles (or owner) can use it
-- A disabled command (`/togglecommand`) is blocked for everyone except the owner, whatever its roles
-
-**Permission Check Flow (`events/interactionCreate.js`):**
-
-1. Command received → Check if in guild (skip permission check for DMs)
-2. Call `hasCommandPermissionAsync(guildId, commandName, member)`
-3. If permission denied → reply with ephemeral error, log warning
-4. If permission granted → execute command
+A denied command gets a private reply and a log entry at WARN level. Commands in direct messages are not checked. To restrict a command by default, add it to `DEFAULT_RESTRICTED_COMMANDS` in `utils/guildSettings.js`, and to `README.md` and `PERMISSIONS_GUIDE.md`.
 
 ### Command Module Contract
 
@@ -184,87 +188,41 @@ module.exports = {
 }
 ```
 
-**Command Organization:**
-
-- Commands organized in `commands/<category>/<name>.js`
-- Categories: `admin`, `games`, `hardware`, `moderation`, `pokemon`, `utility`, `weather`
-- Further subdivision: `admin/log/`, `admin/welcome/`, `utility/info/`, `utility/status/`
-- Loader in `index.js` recursively discovers all `.js` files via `getAllJsFiles()` function
-- Multi-subcommand commands (4+ related operations) are consolidated into single files (e.g., `/permission`, `/log`, `/welcome`)
+Put a command in `commands/<category>/<name>.js`. The categories are `admin`, `games`, `hardware`, `moderation`, `pokemon`, `utility` and `weather`. Related actions are subcommands of one command, in one file.
 
 ### Event Handler Contract
 
-**Required Exports:**
-
 ```javascript
 module.exports = {
-  name: 'eventName', // Discord.js event name (e.g., 'messageCreate')
-  once: false, // true for one-time listeners
-  execute(...args) {
-    // Event handling logic
-    // Process event
-  },
+  name: Events.MessageCreate,
+  once: false,
+  execute(message) {},
 }
 ```
 
-Events in `events/` directory: `clientReady.js`, `guildAvailable.js`, `guildCreate.js`, `guildDelete.js`, `guildMemberAdd.js`, `guildMemberAddAutorole.js`, `guildMemberRemove.js`, `guildMemberUpdate.js`, `interactionCreate.js`, `inviteCreate.js`, `inviteDelete.js`, `messageCreate.js`, `messageCreateLeveling.js`, `messageDelete.js`, `messageUpdate.js`, `presenceUpdate.js`, `voiceStateUpdate.js`
+One event can have several files. `messageCreate.js`, `messageCreateLeveling.js` and `messageCreateTicket.js` all listen to new messages, and `guildMemberAdd.js` and `guildMemberAddAutorole.js` to new members.
 
-### Database Query Patterns
+### Shared helpers
 
-**Prefer Async MongoDB Functions:**
-
-- Use `*Async()` variants from `utils/guildSettings.js` (e.g., `hasCommandPermissionAsync`, `getGuildSettingsAsync`)
-- These handle MongoDB-first with automatic JSON fallback
-- For batch operations, use `getMultipleGuildSettings()` or `checkMultiplePermissions()` to reduce query count
-
-**Common Utility Functions:**
-
-- `utils/guildSettings.js` - All guild settings operations (permissions, logging, welcome messages)
-- `utils/database.js` - MongoDB connection management, performance monitoring, index analysis
-- `models/GuildSettings.js` - Mongoose schema with `findOrCreate()` static method
+- `utils/guildSettings.js` - Guild settings. See "Guild settings"
+- `utils/database.js` - MongoDB connection and index statistics
+- `utils/runCommand.js` - Defers a command, runs it, sends the text or message it returns, and tells the user when it fails. The leveling, birthday, giveaway, live and ticket commands use it
+- `utils/runInOrder.js` - Queues work that must not overlap
+- `utils/scheduler.js` - Jobs that survive a restart. See "Scheduled Jobs"
+- `utils/discordHelpers.js` - Gets members, tells why a role or channel can't be used, checks emoji, and deletes old posts
+- `utils/zonedDates.js` - Days and hours in a timezone
+- `utils/discordErrors.js` - Tells errors that Discord will repeat from outages, and deleted messages. Use it instead of comparing codes
+- `utils/guildCleanup.js` - Deletes what a feature stored about a server 30 days after the bot left. Leveling, role menus and live alerts use it
+- `utils/runSteps.js` - Runs the steps of an event or the catch-up. To react to a server that the bot leaves, add a line to `STEPS` in `events/guildDelete.js`. Each feature deletes only its own jobs there, so the order doesn't matter
 
 ## Important Conventions
 
-### Command Development
-
-1. **Command Naming:** `command.data.name` must be unique across all commands (loader uses this as Collection key)
-2. **Guild vs Global Commands:** Commands whose contexts include `InteractionContextType.BotDM` (`1`) are also deployed globally; all commands are deployed to guilds specified in `GUILD_IDS` env var
-3. **Ephemeral Replies:** Use `{ flags: MessageFlags.Ephemeral }` for private user responses (permissions errors, sensitive info)
-4. **Embeds for Rich Output:** Use EmbedBuilder for formatted responses (see `commands/utility/help.js`)
-
-### Permission System Updates
-
-When adding default-restricted commands:
-
-1. Update `DEFAULT_RESTRICTED_COMMANDS` Set in `utils/guildSettings.js:13`
-2. `commands/admin/permission.js` imports the Set, so `/permission list` picks up the change
-3. Document the restriction in README.md
-
-### Permission Management Command
-
-The `/permission` command consolidates all permission management functionality into a single command with 4 subcommands:
-
-- `/permission list` - Display all configured command permissions and disabled commands
-- `/permission reset` - Clear all role restrictions (reset to default access)
-- `/permission set <command> <role>` - Add a role restriction to a command
-- `/permission remove <command> <role>` - Remove a role restriction from a command
-
-**File location:** `commands/admin/permission.js`
-
-### Logging
-
-- Use the centralized `logger` from `logger.js` (Pino-based)
-- Include structured context: `logger.info({ guildId, userId, commandName }, 'Message')`
-- Respect `LOG_LEVEL` environment variable (trace, debug, info, warn, error, fatal)
-- Development: Pretty-printed logs via pino-pretty
-- Production: JSON logs for aggregation
-
-### Error Handling
-
-- **Command-level:** Wrap `command.execute()` in try/catch, reply with ephemeral error message
-- **Permission errors:** Logged at WARN level (security-relevant), shown as ephemeral to user
-- **Database errors:** Logged at ERROR level, fallback to JSON, bot continues running
-- **API errors:** Timeout handling (3-5s), user-friendly error messages, detailed logging
+- `data.name` must be unique, because a second command with the same name replaces the first
+- `deploy-commands.js` sends every command to the servers in `GUILD_IDS`. Commands whose contexts include `InteractionContextType.BotDM` (`1`) are also sent globally, so other servers only get those
+- Private answers and errors use `{ flags: MessageFlags.Ephemeral }`
+- Log with `logger` from `logger.js` and an object first: `logger.info({ guildId, userId, commandName }, 'Message')`
+- Every call to an outside API has a timeout, 5 to 10 seconds in the current code. Tell the user when it fails
+- When a command changes, update `README.md`, `COMMAND_GROUPS` in `commands/utility/help.js`, and the website's `src/data/documentation.js`
 
 ## Integration Points
 
@@ -274,51 +232,22 @@ The `/permission` command consolidates all permission management functionality i
 - **Blizzard API:** WoW realm status, token prices (`/wow` command) - Requires `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`
 - **TCGdex:** Card, set and series lookup (`/pokemon` command) through `@tcgdex/sdk` - No API key
 - **Pirate Weather API:** Weather data (`/weather` command) - Requires `PIRATE_WEATHER_API_KEY` from pirateweather.net. Geocoding uses Nominatim and requires `NOMINATIM_CONTACT`, a valid contact email
+- **Twitch, Kick and YouTube:** Live alerts (`/live` command). Each one is optional and needs `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, `KICK_CLIENT_ID` and `KICK_CLIENT_SECRET`, or `YOUTUBE_API_KEY`
+- **Archidekt:** Magic decks (`/archidekt` command) - No API key. Linked decks are in `models/ArchidektUserDeck.js`, with a JSON backup of their own
 - **3D Printer API:** Custom hardware monitoring (`/3d-print-status` command, owner-only) - Requires `MINI_API` endpoint URL
 
 ### Environment Variables
 
-Required in `.env` file:
-
-- `CLIENT_ID` - Discord application client ID
-- `GUILD_IDS` - Comma-separated guild IDs for command deployment
-- `TOKEN` - Discord bot token
-- `OWNER_ID` - Discord user ID for owner-only commands
-- `MONGO_CONNECTION_STRING` - MongoDB connection string
-- `MONGO_DATABASE_NAME` - MongoDB database name
-- `LOG_LEVEL` - Logging verbosity (default: info)
-
-Optional (feature-specific):
-
-- `MINI_API`, `PIRATE_WEATHER_API_KEY`, `NOMINATIM_CONTACT`, `RAIDER_IO_API_KEY`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`
+`README.md` explains each variable, and `.env.example` lists them. The bot needs `TOKEN`, `CLIENT_ID`, `GUILD_IDS`, `MONGO_CONNECTION_STRING` and `MONGO_DATABASE_NAME`. The others belong to one feature each, except `NODE_ENV` and `LOG_LEVEL`. Without `LOG_LEVEL`, the level is `info` if `NODE_ENV` is `production` and `debug` otherwise.
 
 ## Critical Implementation Details
-
-### Command Loader Keying
-
-- `client.commands.set(command.data.name, command)` in `index.js`
-- Changing `data.name` breaks references - update all code that looks up the command
-
-### Deploy Script Logic (deploy-commands.js)
-
-- Discovers commands via `getCommandFiles()` recursive scan
-- **Global detection:** Checks if `command.data.contexts?.includes(1)` (`InteractionContextType.BotDM`; `Guild` is `0`)
-- Deploys to all guilds in `GUILD_IDS` + deploys global commands application-wide
-- Validates `data` and `execute` properties exist before deployment
-
-### Database Migration
-
-- Automatic migration from JSON to MongoDB on bot startup (`events/clientReady.js`)
-- Migration script: `utils/migrateToMongoDB.js`
-- Checks for existing data in MongoDB before migrating
-- Preserves JSON file as backup even after migration
 
 ### Scheduled Jobs
 
 - `utils/scheduler.js` runs work that must survive a restart. Jobs are stored in MongoDB (`models/ScheduledJob.js`)
 - A feature calls `registerJobHandler(type, handler)` once and `scheduleJob({ type, guildId, runAt, data })` for each job. `cancelJobs(filter)` deletes jobs
-- Due jobs are checked at startup and every 30 seconds. One atomic update claims a job, so two checks never run it at the same time
-- A failing job is retried 3 times, then marked `failed` and logged
+- Due jobs are checked at startup and every 5 seconds. One atomic update claims a job, so two checks never run it at the same time
+- A failing job is retried 3 times, 30 seconds apart, then marked `failed` and logged
 - A job cut off by a crash runs again after 5 minutes, so handlers must be safe to repeat
 - Nothing runs while MongoDB is down. Due jobs run once it is back
 - Jobs of a server that Discord marks as unavailable wait until it is back, without using up retries
@@ -338,13 +267,13 @@ Optional (feature-specific):
 - A menu that changed since it was loaded can't be saved (`optimisticConcurrency`). Use `save()`, because `updateOne` skips this check
 - The post is drawn from the menu and never read back. Every click reads the menu from MongoDB and the member from Discord
 - Clicks of one member run one at a time, so fast clicks can't leave two roles in "one" mode
-- The job that deletes a server's menus is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
 ### Autorole
 
 - Logic in `utils/autorole.js`, command in `commands/admin/autorole.js`
-- `utils/catchUp.js` runs autorole, leveling and then role menus at startup and each time MongoDB comes back. Add new catch-up work there
+- `utils/catchUp.js` runs autorole, leveling, role menus, birthdays, giveaways, live alerts and then tickets at startup and each time MongoDB comes back. Add new catch-up work there
 - The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB and deletes from the `savedmemberroles` collection when restoring is turned off
+- Give roles one ID at a time, never as an array. An array sends the full role list, which can undo a role that leveling or a role menu just gave
 - Discord does not send a leaving member's roles, so the bot loads the full member list of servers that restore old roles
 - The `GuildMember` partial is on, so member events can carry a member without roles or join date. Check `member.partial` before reading those
 
@@ -352,7 +281,7 @@ Optional (feature-specific):
 
 - Logic in `utils/leveling.js`, level formula and limits in `utils/levelCurve.js`, commands in `commands/admin/leveling.js`, `commands/admin/xp.js`, `commands/utility/rank.js` and `commands/utility/leaderboard.js`
 - Member XP is only in MongoDB (`models/MemberLevel.js`), without a JSON backup. The level is calculated from the XP, not stored
-- Unlike the other settings, reads and writes throw while MongoDB is down, so commands can say so. Commands use `getLevelingAsync`, and messages use `getCachedLevelingAsync`, which is up to 30 seconds old
+- Commands use `getLevelingAsync`, and messages use `getCachedLevelingAsync`, which is up to 30 seconds old
 - Every XP change is one `findOneAndUpdate` with an aggregation pipeline. Don't read XP and write it back, because messages arrive at the same time. `changeLevel` sends the new XP for every possible level, and the update uses the one for the member's current level
 - `maxLevel` limits only level changes by managers. Members can pass it by chatting or through an XP change
 - The web panel (`DestroyerBot-web`) changes XP directly in MongoDB, then stores a `leveling-rewards` job with `guildId`, `runAt`, `status: 'pending'` and `data: { userId, wasLowered }`. The bot updates the reward roles. Keep these names the same in both repos
@@ -362,56 +291,81 @@ Optional (feature-specific):
 - `inGuild` is false for members who left or have not accepted the server rules. Set it only from `isInGuild`, at the moment of saving
 - `joinedAt` shows that a member left and returned while the bot was offline. Only `handleJoin` replaces it
 - The check for missed joins and leaves runs at startup, when MongoDB comes back, and when a server becomes available again
-- The job that deletes a server's XP is scheduled after autorole's `handleGuildRemoved`, which cancels every job of that server
 
-### Message Logging System
+### Birthdays
 
-- Events: `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `inviteCreate.js`, `inviteDelete.js`
-- Configuration via `/log` command (channel/events/test)
-- Requires `Message Content Intent` enabled in Discord Developer Portal (privileged intent)
-- Audit log integration for deletion tracking (requires `View Audit Logs` permission)
+- Logic in `utils/birthday.js`, birthday rules in `utils/birthdayDates.js`, timezones in `utils/zonedDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
+- Birthdays are only in MongoDB (`models/Birthday.js`), without a JSON backup. Never write them to the logs, not even which member got the birthday role
+- Saving a setting never touches a job. `syncPosts` compares the settings of every server with its planned `birthday-post` job once a minute, and replaces the job if the date, hour or timezone differ. This also covers changes in the web panel
+- The post job checks the settings again, because they can change after it was planned
+- `lastBirthdayPost` is claimed in one atomic update before the post is sent, and only for a later day. A failed send gives the day back for a retry. Only the post job may change this field
+- Give the role after the post, and store its removal job first. The job keeps the role's ID, because the setting can change within the 24 hours. A failed removal is tried again every hour
+- `leftAt` is set when a member or the bot leaves, and a MongoDB expiry index deletes the birthday 30 days later. Set it only through `savePresence` or `handleGuildRemoved`
+- The web panel (`DestroyerBot-web`) changes the same settings directly in MongoDB, with the same limits. It has no access to members' birthdays
 
-## Testing and Debugging
+### Giveaways
 
-### Quick Debug Workflow
+- Logic in `utils/giveaway/`, one file per part, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
+- Giveaways and entries are only in MongoDB (`models/Giveaway.js`, `models/GiveawayEntry.js`), without a JSON backup. A MongoDB expiry index deletes both at `deleteAt`
+- Status: `starting` becomes `active` or `failed`, and `active` becomes `ended` or `cancelled`. Each change is one `findOneAndUpdate` that checks the old status. If it finds nothing, something else was faster, so tell nobody twice
+- The post is drawn from the giveaway and never read back. Change it only through `updatePost`, which runs in order per giveaway and reads the giveaway inside. Otherwise an old entry count could make an ended giveaway look open
+- `announcement` holds winners who were not told yet. It is saved in the same update that picks them, and cleared after the message is sent. `updatePost` sends it, so running it again finishes the work after a crash
+- The web panel (`DestroyerBot-web`) never posts or picks winners. It saves `request` on the giveaway and a `giveaway-request` job with `data: { giveawayId }`. The bot clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
+- The `giveaway-end` job ends a giveaway that is due. For one that ended before, it only updates the post, so nobody has to cancel it
+- Discord and the web panel share the limits and messages. Change them in both repos
+- `/giveaway` has no default permission, because Discord must show it to host roles. `mayHost` checks the member, also for the cancel button
+- Host roles are changed with `$addToSet` and `$pull`, because the web panel can change the list at the same moment
 
-1. Make code changes
-2. If command structure changed: `node deploy-commands.js`
-3. Run `node .` for immediate testing (no PM2, direct console output)
-4. Check logs for errors with structured context
-5. Test in Discord with slash command
+### Live Alerts
 
-### Performance Monitoring
+- Logic in `utils/live/`, one file per part, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
+- To add a platform, add its file to `utils/livePlatforms/index.js`, its rules to `utils/streamerNames.js` and its environment variables to the docs. The command and the checks read the list. Nothing outside the folder may branch on a platform's name
+- Settings hold only what admins chose. `LiveChannel` holds what the bot found out about a channel, once for all servers, and only the bot writes it. `LivePost` is one post. Both are only in MongoDB, without a JSON backup
+- The settings store the name from `parseStreamer`, and `LiveChannel.names` links to it, also after a rename. Keep `utils/streamerNames.js`, `test/fixtures/streamerNames.json` and the model the same in `DestroyerBot-web`
+- No `LiveChannel` for a name means that it was not looked up yet. The next check does that, so the web panel only saves the settings
+- Change one streamer with `addStreamerAsync`, `updateStreamerAsync` or `removeStreamerAsync`. Saving the whole list could undo a change made at the same moment
+- The state is saved before anything is posted, and the `LivePost` before its message. Its unique index and the nonce stop a second post after a crash
+- `deleteAt` on a `LivePost` means finished. Never touch that post again, also if an admin deleted it
+- The 10 minutes before a stream counts as ended come from `endedAt`, not from a job. Checks go on, so a stream that returns needs no cleanup
+- After an error, `ask` leaves a platform alone for longer each time, up to 30 minutes, or as long as the platform says. An error never counts as the end of a stream
+- Never log a request's URL, its answer or the original error. YouTube's key is part of the URL. `request` makes errors that are safe to log
+- YouTube allows 10,000 requests a day, so count them before you add one. `YOUTUBE_MAX_CHANNELS` limits the channels of all servers together
 
-- Development mode enables slow query logging (> 100ms)
-- Periodic performance checks every 30 minutes (`events/clientReady.js`)
-- Database metrics available via `utils/database.js` functions:
-  - `analyzeIndexUsage()` - Index usage statistics
-  - `getDatabaseMetrics()` - Database size, collections, indexes
-  - `getSlowQueries(limit)` - Recent slow queries from system.profile
+### Tickets
 
-### Common Pitfalls
+- Logic in `utils/ticket/`, one file per part (`index.js` lists what other code may use), the HTML file in `utils/transcript.js`, commands in `commands/utility/ticket.js` and `commands/admin/ticket-settings.js`
+- Tickets are only in MongoDB (`models/Ticket.js`), without a JSON backup. Messages and the details from the form are never stored or logged. `isTicketThread` keeps them out of the log channel
+- Every action from a command, a button or the web panel goes through `act`. It checks the person with `getAccess`, and runs one action at a time per ticket on the ticket as it is now
+- Staff have Manage Server or a role of the ticket's type. The opener can only close
+- To close: post the transcript, save, write the note, answer, and then call `lockClosedThread`. A message in an archived thread opens it again, so nothing may be sent after that
+- `withTicket` treats an unknown channel as a deleted thread and closes the ticket. Catch errors about other channels before they get there
+- The sweep runs every 5 minutes and compares `lastActivityAt` and `warnedAt` with the settings. No job is planned, so a message or a changed setting has nothing to cancel. Before a warning, it reads the last messages from Discord, in case the bot missed some
+- `waitingOn` is `staff` if the opener or someone who isn't staff wrote last. Staff who open a ticket count as its member
+- Change one type with `updateTicketTypeAsync`, because the web panel can change another one at the same moment
+- The web panel (`DestroyerBot-web`) changes the settings, then stores a `ticket-panel` job without data. `syncPanel` posts, moves, changes or deletes the panel, and writes a problem to `panelProblem`
+- For claim, unclaim, close, reopen, add and remove, the web panel saves `request` on the ticket, clears `problem`, and stores a `ticket-request` job with `data: { ticketId }`. The bot checks the person again with their current roles. It clears `request` in the update that carries it out, or writes the reason to `problem`. Keep the model the same in both repos
+- Only the bot changes `nextNumber`, `panelMessageId`, `panelPostedChannelId`, `panelProblem` and `openerLeft`
+- Discord reports a deleted channel without its threads, and a deleted thread only if it is in the cache. So every action, the sweep and the catch-up also notice a missing thread
 
-1. **Forgot to deploy:** Command changes not reflected in Discord → Run `node deploy-commands.js`
-2. **Permission system not checked:** New restricted command accessible to everyone → Add to `DEFAULT_RESTRICTED_COMMANDS` or configure roles
-3. **MongoDB connection failure:** Bot continues with JSON fallback, but slower performance
-4. **Missing Message Content Intent:** Message logging shows empty content → Enable in Discord Developer Portal
-5. **Command name collision:** Loader overwrites previous command → Ensure unique `data.name` values
+### Message Logging
 
-## Code Style and Formatting
+- Events: `messageCreate.js`, `messageDelete.js`, `messageUpdate.js`, `inviteCreate.js`, `inviteDelete.js`. The settings command is `commands/admin/log/log.js`
+- The `Message` partial is off, so Discord.js skips edits and deletions of messages that are not in its cache
+- The audit log tells who deleted a message, if the bot has View Audit Log
 
-- **ESLint:** Configuration in `eslint.config.js`
-- **Prettier:** Configuration in `.prettierrc.json`
-- Run `bun run format` before committing
-- Check formatting with `bun run format:check`
+## Debugging
+
+Unless `NODE_ENV` is `production`, the bot turns on MongoDB profiling and logs slow queries (`events/clientReady.js`).
+
+## Tests
+
+The tests of birthdays, giveaways, live alerts and tickets are split over several files. Each feature has a bot with a faked Discord in `test-helpers/`. Helpers are not in `test/`, because Node runs every file there as a test. Every test file has its own database, because they run at the same time.
+
+## Code Style
+
+Prettier (`.prettierrc.json`) and ESLint (`eslint.config.js`) set the style. A Git hook formats the code before each commit.
 
 ## Additional Documentation
 
-Project background in `memory-bank/`. It is not updated with every change, so trust the code where they differ:
-
-- `projectbrief.md` - Project overview, requirements, success criteria
-- `productContext.md` - Product vision, user experience goals
-- `systemPatterns.md` - Detailed architecture, design patterns, data flows
-- `techContext.md` - Technology stack, development setup
-- `activeContext.md` - Current work focus, recent changes
-- `progress.md` - Feature status, roadmap
+- `PERMISSIONS_GUIDE.md` - Command permissions for server managers
+- `memory-bank/` - Background and status of the project. `activeContext.md` has the current work and `progress.md` the status of each feature. Where they differ from the code, trust the code

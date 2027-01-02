@@ -1,0 +1,58 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "abc",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "id": "premiere001",
+      "snippet": {
+        "publishedAt": "2027-06-15T11:58:00Z",
+        "channelId": "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+        "title": "A Premiere",
+        "thumbnails": {
+          "high": { "url": "https://i.ytimg.com/vi/premiere001/hqdefault_live.jpg" }
+        },
+        "liveBroadcastContent": "live"
+      },
+      "contentDetails": { "dimension": "2d", "definition": "hd" },
+      "liveStreamingDetails": {
+        "actualStartTime": "2027-06-15T11:58:00Z",
+        "concurrentViewers": "10"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "livestream1",
+      "snippet": {
+        "publishedAt": "2027-06-15T11:55:00Z",
+        "channelId": "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+        "title": "A live stream",
+        "thumbnails": {
+          "high": { "url": "https://i.ytimg.com/vi/livestream1/hqdefault_live.jpg" },
+          "maxres": { "url": "https://i.ytimg.com/vi/livestream1/maxresdefault_live.jpg" }
+        },
+        "liveBroadcastContent": "live"
+      },
+      "contentDetails": { "duration": "P0D", "dimension": "2d", "definition": "hd" },
+      "liveStreamingDetails": {
+        "actualStartTime": "2027-06-15T11:55:00Z",
+        "concurrentViewers": "99"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "scheduled01",
+      "snippet": {
+        "publishedAt": "2027-06-14T11:55:00Z",
+        "channelId": "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+        "title": "A scheduled stream",
+        "thumbnails": {
+          "high": { "url": "https://i.ytimg.com/vi/scheduled01/hqdefault_live.jpg" }
+        },
+        "liveBroadcastContent": "upcoming"
+      },
+      "contentDetails": { "duration": "P0D", "dimension": "2d", "definition": "sd" },
+      "liveStreamingDetails": { "scheduledStartTime": "2027-06-16T11:55:00Z" }
+    }
+  ]
+}

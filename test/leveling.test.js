@@ -40,6 +40,7 @@ const {
   updateLevelingAsync,
 } = require('../utils/guildSettings')
 const { runMigration } = require('../utils/migrateToMongoDB')
+const { runInOrder } = require('../utils/runInOrder')
 const { runDueJobs, scheduleJob } = require('../utils/scheduler')
 const { startCatchingUp } = require('../utils/catchUp')
 const { catchUp, getLevelProgress } = require('../utils/leveling')
@@ -347,6 +348,8 @@ async function acceptRules() {
   await settled()
 }
 const waitForOverlap = () => new Promise((resolve) => setTimeout(resolve, 100))
+/** The next task in this queue starts once the catch-up is done */
+const caughtUp = () => runInOrder('catch-up', () => {})
 const interactionData = (userId) => ({
   id: nextId(),
   application_id: BOT,
@@ -842,8 +845,10 @@ for (const [name, start] of [
         await settingsRead.started
         await new Promise(setImmediate)
         settingsRead.letNewCallsPass()
-        await leave()
+        const left = leave()
+        await waitForOverlap()
         settingsRead.release()
+        await left
         await settled()
         assert.ok((await xpOf()) > (hasXp ? 300 : 0))
         assert.equal(await inGuild(), false)
@@ -856,7 +861,7 @@ test('a member who leaves while autorole is still working stays hidden', { skip 
   await turnOn()
   await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
   await giveXp(300, USER, { inGuild: false })
-  const autorole = holdCalls(t, client.rest, 'patch')
+  const autorole = holdCalls(t, client.rest, 'put')
   const joined = join()
   await autorole.started
   await leave()
@@ -1009,17 +1014,46 @@ test(
   }
 )
 
+test('autorole keeps a reward role that is given at the same moment', { skip }, async () => {
+  await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
+  await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2'] })
+  const { patch, put } = client.rest
+  let started
+  let finish
+  const hasStarted = new Promise((resolve) => (started = resolve))
+  const mayFinish = new Promise((resolve) => (finish = resolve))
+  const holdFor = (isAutorole, send) => async (route, options) => {
+    if (isAutorole(route)) {
+      started()
+      await mayFinish
+    }
+    return send(route, options)
+  }
+  client.rest.patch = holdFor((route) => route.endsWith(`/members/${USER}`), patch)
+  client.rest.put = holdFor((route) => route.endsWith('/roles/2'), put)
+
+  const job = { type: 'autorole', guildId: GUILD, runAt: new Date(), data: { userId: USER } }
+  await scheduleJob(job)
+  const autorole = runDueJobs(client)
+  await hasStarted
+  await command('/xp add', { user: USER, amount: 100 })
+  finish()
+  await autorole
+  assert.deepEqual(rolesOf(), ['1', '2'])
+})
+
 test('a failure in autorole or leveling does not stop the other', { skip }, async () => {
   await turnOn({ rewards: [{ level: 1, roleId: '1' }] })
   await updateAutoroleAsync(GUILD, { enabled: true, roleIds: ['2', '3'] })
   await giveXp(300)
-  const { patch } = client.rest
-  client.rest.patch = async () => {
-    throw new Error('Discord said no')
+  const { put } = client.rest
+  client.rest.put = async (route) => {
+    if (route.endsWith('/2')) throw new Error('Discord said no')
+    return put(route)
   }
   await join()
-  assert.deepEqual([rolesOf(), errors.length], [['1'], 1])
-  client.rest.patch = patch
+  assert.deepEqual([rolesOf(), errors.length], [['1', '3'], 1])
+  client.rest.put = put
 
   const { findOneAndUpdate, updateOne } = MemberLevel
   MemberLevel.findOneAndUpdate = MemberLevel.updateOne = async () => {
@@ -1048,6 +1082,21 @@ test('the startup check corrects who is in the server, 100 at a time', { skip },
   )
   assert.deepEqual(rolesOf(ids[1]), ['1'], 'returned while the bot was offline')
   assert.deepEqual(rolesOf(ids[0]), [], 'never left')
+})
+
+test('a server whose cleanup fails does not stop the startup check', { skip }, async (t) => {
+  await turnOn()
+  inDiscord.add(USER)
+  await MemberLevel.insertMany([
+    { guildId: 'left', userId: USER, xp: 100 },
+    { guildId: GUILD, userId: USER, xp: 100, inGuild: false },
+  ])
+  t.mock.method(ScheduledJob, 'create', async () => {
+    throw new Error('MongoDB is busy')
+  })
+  await catchUp(client)
+  assert.equal(await inGuild(), true)
+  assert.equal(warnings.length, 1)
 })
 
 test('a member who returns during the startup check is shown', { skip }, async () => {
@@ -1131,12 +1180,12 @@ test(
       await acceptRules()
     })
     assert.deepEqual(rolesOf(), [])
-    const autorole = holdCalls(t, client.rest, 'patch')
+    const autorole = holdCalls(t, client.rest, 'put')
     mongoose.connection.emit('connected')
     await autorole.started
     await waitForOverlap()
     autorole.release()
-    await waitForOverlap()
+    await caughtUp()
     assert.deepEqual(rolesOf(), ['1', '2'], 'autorole did not undo the reward role')
   }
 )
@@ -1151,7 +1200,7 @@ test(
     await whileMongoIsDown(() => startCatchingUp(client))
     assert.equal(fetch.mock.callCount(), 0)
     mongoose.connection.emit('connected')
-    await waitForOverlap()
+    await caughtUp()
     assert.equal(fetch.mock.callCount(), 1)
   }
 )
@@ -1165,7 +1214,7 @@ test('the startup check runs once MongoDB is back', { skip }, async (t) => {
   await whileMongoIsDown(() => startCatchingUp(client))
   assert.equal(await inGuild(), true)
   mongoose.connection.emit('connected')
-  await waitForOverlap()
+  await caughtUp()
   assert.equal(await inGuild(), false)
 })
 

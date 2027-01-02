@@ -13,10 +13,10 @@ module.exports = {
     ),
 
   execute(interaction) {
-    const run = async (settings, reply) => {
+    const run = async () => {
       const user = interaction.options.getUser('user') ?? interaction.user
       const rank = user.bot ? null : await getRank(interaction.guild.id, user.id)
-      if (!rank) return reply(`${user.username} hasn't earned any XP yet.`)
+      if (!rank) return `${user.username} hasn't earned any XP yet.`
 
       const { level, into, needed } = getLevelProgress(rank.xp)
       const embed = new EmbedBuilder()
@@ -29,7 +29,7 @@ module.exports = {
           { name: `XP to level ${level + 1}`, value: formatNumber(needed - into), inline: true },
           { name: 'Position', value: `#${formatNumber(rank.position)}`, inline: true }
         )
-      return interaction.editReply({ embeds: [embed] })
+      return { embeds: [embed] }
     }
     return runLevelingCommand(interaction, run, { isPublic: true })
   },

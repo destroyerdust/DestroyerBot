@@ -1,19 +1,24 @@
-const { MessageFlags, PermissionFlagsBits } = require('discord.js')
+const { PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const MemberLevel = require('../models/MemberLevel')
-const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const {
+  fetchMembers,
+  fillPlaceholdersOnce,
+  getChannelProblem,
+  fetchMember,
+  getRoleProblem,
+} = require('./discordHelpers')
+const { createGuildCleanup } = require('./guildCleanup')
 const { getCachedLevelingAsync, getLevelingAsync } = require('./guildSettings')
 const { LEVEL_STARTS, MAX_XP, getLevelProgress } = require('./levelCurve')
+const { runCommand } = require('./runCommand')
 const { runInOrder } = require('./runInOrder')
-const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
+const { registerJobHandler } = require('./scheduler')
 
-const JOB_TYPE = 'leveling-cleanup'
 const WEBSITE_CHANGE_JOB_TYPE = 'leveling-rewards'
-const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 const END_OF_TIME = new Date(8.64e15)
 const MAX_MESSAGE_LENGTH = 2000
-const MEMBERS_PER_REQUEST = 100 // Discord's limit
 const MEMBERS_PER_PAGE = 10
 const UNAVAILABLE = 'Leveling is unavailable right now. Try again later.'
 
@@ -193,30 +198,6 @@ async function applyRewardRoles(guild, userId, settings, wasLowered) {
   if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
-/**
- * Explain why the bot can't post level-up messages in a channel
- * @param {import('discord.js').Guild} guild
- * @param {import('discord.js').GuildChannel|undefined} channel
- * @returns {string|null} The reason, or null if the channel is fine
- */
-function getChannelProblem(guild, channel) {
-  if (!channel) return 'was deleted'
-  const canPost = channel
-    .permissionsFor(guild.members.me)
-    ?.has([
-      PermissionFlagsBits.ViewChannel,
-      channel.isThread()
-        ? PermissionFlagsBits.SendMessagesInThreads
-        : PermissionFlagsBits.SendMessages,
-    ])
-  return canPost ? null : "doesn't let me post"
-}
-
-const fillPlaceholdersOnce = (template, values) =>
-  template.replace(/\{(\w+)\}/g, (placeholder, key) =>
-    Object.hasOwn(values, key) ? values[key] : placeholder
-  )
-
 async function announceLevel(message, level, settings) {
   if (settings.announceMode === 'off') return
   const { author, guild } = message
@@ -309,15 +290,6 @@ async function handleLeave(member) {
   )
 }
 
-async function fetchMembers(guild, userIds) {
-  const members = new Map()
-  for (let i = 0; i < userIds.length; i += MEMBERS_PER_REQUEST) {
-    const user = userIds.slice(i, i + MEMBERS_PER_REQUEST)
-    for (const [id, member] of await guild.members.fetch({ user })) members.set(id, member)
-  }
-  return members
-}
-
 async function checkMembers(guild) {
   const stored = await MemberLevel.find({ guildId: guild.id }, 'userId inGuild joinedAt').lean()
   await fetchMembers(
@@ -335,19 +307,11 @@ async function checkMembers(guild) {
   }
 }
 
-/**
- * Plan to delete a server's XP 30 days after the bot left
- * @param {string} guildId
- */
-async function handleGuildRemoved(guildId) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId })
-  await scheduleJob({
-    type: JOB_TYPE,
-    guildId,
-    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
-  })
-}
+const cleanup = createGuildCleanup({
+  type: 'leveling-cleanup',
+  findGuildIds: (filter) => MemberLevel.distinct('guildId', filter),
+  deleteData: (guildId) => MemberLevel.deleteMany({ guildId }),
+})
 
 /**
  * Keep the XP of a server that was added or became available again, and catch up on its members
@@ -355,7 +319,7 @@ async function handleGuildRemoved(guildId) {
  */
 async function handleGuildJoined(guild) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: guild.id })
+  await cleanup.handleGuildJoined(guild.id)
   await checkMembers(guild)
 }
 
@@ -365,16 +329,12 @@ async function handleGuildJoined(guild) {
  */
 async function catchUp(client) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
+  await cleanup.catchUp(client)
   for (const guildId of await MemberLevel.distinct('guildId')) {
     const guild = client.guilds.cache.get(guildId)
+    if (!guild?.available) continue
     try {
-      if (guild) {
-        if (guild.available) await checkMembers(guild)
-        continue
-      }
-      const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
-      if (planned.length === 0) await handleGuildRemoved(guildId)
+      await checkMembers(guild)
     } catch (error) {
       logger.warn({ guildId, error: error.message }, 'Could not catch up on leveling')
     }
@@ -460,33 +420,20 @@ async function getLeaderboard(guildId, wantedPage) {
 /**
  * Run a command that needs leveling to be on, and tell the user when it is off or unavailable
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {(settings: Object, reply: (content: string) => Promise) => Promise} run - `reply` is private
- * @param {{isPublic?: boolean}} [options] - Whether `interaction.editReply` is public
+ * @param {(settings: Object, reply: Function) => Promise<string|Object|void>} run - As in `runCommand`
+ * @param {{isPublic?: boolean}} [options] - Whether messages are public
  */
-async function runLevelingCommand(interaction, run, { isPublic = false } = {}) {
-  await interaction.deferReply(isPublic ? {} : { flags: MessageFlags.Ephemeral })
-  const reply = async (content) => {
-    if (!isPublic) return interaction.editReply({ content })
-    // Discord can't make a public answer private later
-    await interaction.deleteReply()
-    return interaction.followUp({ content, flags: MessageFlags.Ephemeral })
-  }
-  try {
-    const settings = await getLevelingAsync(interaction.guild.id)
-    if (!settings.enabled) await reply('Leveling is turned off in this server.')
-    else await run(settings, reply)
-  } catch (error) {
-    logger.error(
-      { guildId: interaction.guild.id, command: interaction.commandName, error: error.message },
-      'Error running a leveling command'
-    )
-    if (!interaction.replied) await reply(UNAVAILABLE)
-  }
+async function runLevelingCommand(interaction, run, { isPublic } = {}) {
+  await runCommand(
+    interaction,
+    async (reply) => {
+      const settings = await getLevelingAsync(interaction.guild.id)
+      if (!settings.enabled) return 'Leveling is turned off in this server.'
+      return run(settings, reply)
+    },
+    { unavailable: UNAVAILABLE, isPublic }
+  )
 }
-
-registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
-  if (!client.guilds.cache.has(guildId)) await MemberLevel.deleteMany({ guildId })
-})
 
 async function updateRewardRolesAfterWebsiteChange({ guildId, data }, client) {
   const guild = client.guilds.cache.get(guildId)
@@ -501,7 +448,6 @@ registerJobHandler(WEBSITE_CHANGE_JOB_TYPE, updateRewardRolesAfterWebsiteChange)
 module.exports = {
   MAX_XP,
   UNAVAILABLE,
-  getChannelProblem,
   getLevelProgress,
   getRank,
   getLeaderboard,
@@ -516,7 +462,7 @@ module.exports = {
   handleJoin,
   handleUpdate,
   handleLeave,
-  handleGuildRemoved,
+  handleGuildRemoved: cleanup.handleGuildRemoved,
   handleGuildJoined,
   catchUp,
 }

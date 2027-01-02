@@ -55,12 +55,23 @@ const eventFiles = fs.readdirSync(eventsPath).filter((file) => file.endsWith('.j
 for (const file of eventFiles) {
   const filePath = path.join(eventsPath, file)
   const event = require(filePath)
+  // Nothing else catches an error here, and it would stop the bot
+  const execute = async (...args) => {
+    try {
+      await event.execute(...args)
+    } catch (error) {
+      logger.error(
+        { error: error.message, stack: error.stack, eventName: event.name },
+        'Error in an event'
+      )
+    }
+  }
   if (event.once) {
     logger.debug({ eventName: event.name, eventFile: file }, 'Loading event as once')
-    client.once(event.name, (...args) => event.execute(...args))
+    client.once(event.name, execute)
   } else {
     logger.debug({ eventName: event.name, eventFile: file }, 'Loading event as on')
-    client.on(event.name, (...args) => event.execute(...args))
+    client.on(event.name, execute)
   }
 }
 

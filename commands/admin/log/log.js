@@ -11,20 +11,7 @@ const {
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require('discord.js')
-const {
-  getLogChannelAsync,
-  setLogChannelAsync,
-  getLogMessageCreateAsync,
-  setLogMessageCreateAsync,
-  getLogMessageDeleteAsync,
-  setLogMessageDeleteAsync,
-  getLogMessageUpdateAsync,
-  setLogMessageUpdateAsync,
-  getLogInviteCreateAsync,
-  setLogInviteCreateAsync,
-  getLogInviteDeleteAsync,
-  setLogInviteDeleteAsync,
-} = require('../../../utils/guildSettings')
+const { getLogsAsync, updateLogsAsync } = require('../../../utils/guildSettings')
 const logger = require('../../../logger')
 
 const LOG_EVENTS = [
@@ -32,36 +19,31 @@ const LOG_EVENTS = [
     key: 'message.create',
     label: 'Message Create',
     description: 'Log when members create new messages',
-    getStatus: getLogMessageCreateAsync,
-    setStatus: setLogMessageCreateAsync,
+    setting: 'messageCreate',
   },
   {
     key: 'message.delete',
     label: 'Message Delete',
     description: 'Log when messages are deleted',
-    getStatus: getLogMessageDeleteAsync,
-    setStatus: setLogMessageDeleteAsync,
+    setting: 'messageDelete',
   },
   {
     key: 'message.update',
     label: 'Message Update',
     description: 'Log when messages are edited',
-    getStatus: getLogMessageUpdateAsync,
-    setStatus: setLogMessageUpdateAsync,
+    setting: 'messageUpdate',
   },
   {
     key: 'invite.create',
     label: 'Invite Create',
     description: 'Log when new invites are created',
-    getStatus: getLogInviteCreateAsync,
-    setStatus: setLogInviteCreateAsync,
+    setting: 'inviteCreate',
   },
   {
     key: 'invite.delete',
     label: 'Invite Delete',
     description: 'Log when invites are deleted',
-    getStatus: getLogInviteDeleteAsync,
-    setStatus: setLogInviteDeleteAsync,
+    setting: 'inviteDelete',
   },
 ]
 
@@ -69,15 +51,11 @@ function getEventConfig(key) {
   return LOG_EVENTS.find((event) => event.key === key)
 }
 
-async function getStatusText(guildId, eventKeys) {
-  const statuses = []
-  for (const key of eventKeys) {
-    const event = getEventConfig(key)
-    if (!event) continue
-    const enabled = await event.getStatus(guildId)
-    statuses.push(`${event.label} \`${event.key}\`: ${enabled ? 'on' : 'off'}`)
-  }
-  return statuses.join('\n')
+async function getStatusText(guildId, events) {
+  const logs = await getLogsAsync(guildId)
+  return events
+    .map(({ key, label, setting }) => `${label} \`${key}\`: ${logs[setting] ? 'on' : 'off'}`)
+    .join('\n')
 }
 
 function buildTestEmbed(interaction) {
@@ -101,7 +79,7 @@ async function handleChannelSet(interaction, guildId) {
     })
   }
 
-  await setLogChannelAsync(guildId, channel.id)
+  await updateLogsAsync(guildId, { channelId: channel.id })
   return interaction.reply({
     content: `Log channel set to ${channel}.`,
     flags: MessageFlags.Ephemeral,
@@ -109,7 +87,7 @@ async function handleChannelSet(interaction, guildId) {
 }
 
 async function handleChannelStatus(interaction, guildId) {
-  const channelId = await getLogChannelAsync(guildId)
+  const { channelId } = await getLogsAsync(guildId)
   const status = channelId ? `<#${channelId}>` : 'Not set'
   return interaction.reply({
     content: `Current log channel: ${status}`,
@@ -119,8 +97,8 @@ async function handleChannelStatus(interaction, guildId) {
 
 async function handleEventsToggle(interaction, guildId, subcommand, config) {
   const enable = subcommand === 'enable'
-  await config.setStatus(guildId, enable)
-  const status = await getStatusText(guildId, [config.key])
+  await updateLogsAsync(guildId, { [config.setting]: enable })
+  const status = await getStatusText(guildId, [config])
   return interaction.reply({
     content: `${config.label} logging ${enable ? 'enabled' : 'disabled'}.\n${status}`,
     flags: MessageFlags.Ephemeral,
@@ -128,8 +106,7 @@ async function handleEventsToggle(interaction, guildId, subcommand, config) {
 }
 
 async function handleEventsStatus(interaction, guildId, config) {
-  const keys = config ? [config.key] : LOG_EVENTS.map((event) => event.key)
-  const status = await getStatusText(guildId, keys)
+  const status = await getStatusText(guildId, config ? [config] : LOG_EVENTS)
   return interaction.reply({
     content: `Logging status:\n${status}`,
     flags: MessageFlags.Ephemeral,
@@ -137,7 +114,7 @@ async function handleEventsStatus(interaction, guildId, config) {
 }
 
 async function handleTest(interaction, guildId) {
-  const channelId = await getLogChannelAsync(guildId)
+  const { channelId } = await getLogsAsync(guildId)
   if (!channelId) {
     return interaction.reply({
       content: 'No log channel set. Configure one with `/log channel set`.',

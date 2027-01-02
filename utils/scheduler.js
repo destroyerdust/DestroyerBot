@@ -8,7 +8,8 @@ const logger = require('../logger')
 const ScheduledJob = require('../models/ScheduledJob')
 const { connectToDatabase, getConnectionStatus } = require('./database')
 
-const CHECK_INTERVAL_MS = 30 * 1000
+const CHECK_INTERVAL_MS = 5 * 1000
+const RETRY_MS = 30 * 1000
 const CLAIM_MS = 5 * 60 * 1000
 const MAX_RUNS = 4 // The first run and 3 retries
 
@@ -86,7 +87,7 @@ async function runJob(job, client) {
     await ScheduledJob.updateOne(claim, {
       $set: failed
         ? { status: 'failed' }
-        : { status: 'pending', runAt: new Date(Date.now() + CHECK_INTERVAL_MS) },
+        : { status: 'pending', runAt: new Date(Date.now() + RETRY_MS) },
     })
   }
 }
@@ -107,7 +108,7 @@ async function runDueJobs(client) {
 }
 
 /**
- * Catch up on missed jobs, then check every 30 seconds
+ * Catch up on missed jobs, then check every 5 seconds
  * @param {import('discord.js').Client} client
  */
 function startScheduler(client) {
@@ -116,6 +117,7 @@ function startScheduler(client) {
 }
 
 module.exports = {
+  MAX_RUNS,
   registerJobHandler,
   scheduleJob,
   cancelJobs,

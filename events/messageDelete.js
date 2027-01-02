@@ -1,5 +1,6 @@
 const { EmbedBuilder, AuditLogEvent, PermissionFlagsBits, Events } = require('discord.js')
-const { getLogChannelAsync, getLogMessageDeleteAsync } = require('../utils/guildSettings')
+const { getLogsAsync } = require('../utils/guildSettings')
+const { isTicketThread } = require('../utils/ticket')
 const logger = require('../logger')
 
 module.exports = {
@@ -15,10 +16,14 @@ module.exports = {
     })
 
     if (!message.guild) return
+    // Tickets are private, and the log channel can have other readers
+    if (isTicketThread(message.channel)) return
 
     logger.info({ guildId: message.guild.id }, 'Handling message delete in guild')
 
-    const logChannelId = await getLogChannelAsync(message.guild.id)
+    const { channelId: logChannelId, messageDelete: shouldLog } = await getLogsAsync(
+      message.guild.id
+    )
     logger.debug({ guildId: message.guild.id, logChannelId }, 'Retrieved log channel ID')
 
     if (!logChannelId) {
@@ -32,7 +37,6 @@ module.exports = {
       return
     }
 
-    const shouldLog = await getLogMessageDeleteAsync(message.guild.id)
     if (!shouldLog) {
       logger.debug({ guildId: message.guild.id }, 'Message delete logging disabled, skipping')
       return
@@ -83,7 +87,11 @@ module.exports = {
         { name: 'Deleted by', value: deletedBy, inline: true },
         { name: 'Message ID', value: messageId, inline: false },
         { name: 'Timestamp', value: timestamp, inline: false },
-        { name: 'Content', value: message.content || 'Content not cached', inline: false }
+        {
+          name: 'Content',
+          value: message.content?.slice(0, 1024) || 'Content not cached',
+          inline: false,
+        }
       )
       .setColor('#ed4245')
       .setTimestamp()

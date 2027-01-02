@@ -18,7 +18,7 @@ stub('../utils/database', { getConnectionStatus: () => connected, connectToDatab
 
 let settings
 stub('../utils/guildSettings', {
-  getWelcomeEnabledAsync: async () => false,
+  getWelcomeAsync: async () => ({ enabled: false }),
   getAutoroleAsync: async () => settings,
   updateAutoroleAsync: async (guildId, changes) => {
     settings = { ...settings, ...changes }
@@ -51,6 +51,10 @@ stub('../utils/leveling', {
   handleGuildRemoved: noop,
 })
 stub('../utils/roleMenu', { handleGuildRemoved: noop })
+stub('../utils/birthday', { handleJoinOrLeave: noop, handleGuildRemoved: noop })
+stub('../utils/giveaway', { handleGuildRemoved: noop })
+stub('../utils/live', { handleGuildRemoved: noop })
+stub('../utils/ticket', { handleLeave: noop, handleGuildRemoved: noop })
 
 let saved
 stub('../models/GuildSettings', { find: async () => [] })
@@ -118,11 +122,7 @@ beforeEach(() => {
   client = new Client({ intents: [], partials: [Partials.GuildMember] })
   client.user = { id: BOT }
   requests = []
-  client.rest.patch = async (route, { body }) => {
-    // discord.js always sends the @everyone role too
-    requests.push({ route, roles: body.roles.filter((id) => id !== GUILD).sort() })
-    return { roles: body.roles }
-  }
+  client.rest.put = async (route) => requests.push(route)
   guild = client.guilds._add({
     id: GUILD,
     name: 'Test server',
@@ -173,16 +173,17 @@ const runWaitingJob = async (member = memberData(USER)) => {
   discordHas(member)
   await runJob(jobs.shift(), client)
 }
-const given = () => requests.map((request) => request.roles)
+const given = () => requests.map((route) => route.split('/').at(-1))
 
-test('a new member gets every role in one request, with welcome messages off', async () => {
+test('a new member gets every role, with welcome messages off', async () => {
   await join()
-  assert.deepEqual(requests, [{ route: `/guilds/${GUILD}/members/${USER}`, roles: ['1', '2'] }])
+  const member = `/guilds/${GUILD}/members/${USER}`
+  assert.deepEqual(requests, [`${member}/roles/1`, `${member}/roles/2`])
 })
 
-test('roles the member already has are kept', async () => {
-  await join({ roles: ['3'] })
-  assert.deepEqual(given(), [['1', '2', '3']])
+test('roles the member already has are not sent again', async () => {
+  await join({ roles: ['1', '3'] })
+  assert.deepEqual(given(), ['2'])
 })
 
 test('nothing happens while autorole is off', async () => {
@@ -196,7 +197,7 @@ test('a member in rules screening gets roles only after accepting', async () => 
   await join({ pending: true })
   assert.deepEqual(given(), [])
   await acceptRules()
-  assert.deepEqual(given(), [['1', '2']])
+  assert.deepEqual(given(), ['1', '2'])
 })
 
 test('accepting the rules is noticed for a member the bot has not seen since a restart', async () => {
@@ -206,7 +207,7 @@ test('accepting the rules is noticed for a member the bot has not seen since a r
   client.actions.GuildMemberUpdate.handle({ guild_id: GUILD, ...memberData(USER) }, { status: 0 })
   await done
   await new Promise(setImmediate)
-  assert.deepEqual(given(), [['1', '2']])
+  assert.deepEqual(given(), ['1', '2'])
 })
 
 test('rules accepted while the bot was offline are noticed at startup', async () => {
@@ -216,7 +217,7 @@ test('rules accepted while the bot was offline are noticed at startup', async ()
   assert.deepEqual([given(), jobs.length], [[], 1])
   discordHas(memberData(USER))
   await checkWaitingMembers(client)
-  assert.deepEqual([given(), jobs.length], [[['1', '2']], 0])
+  assert.deepEqual([given(), jobs.length], [['1', '2'], 0])
 })
 
 test('a member who left during screening while the bot was offline is forgotten', async () => {
@@ -242,7 +243,7 @@ test('the delay starts after the rules are accepted', async () => {
   assert.equal(jobs.length, 1)
   assert.ok(Math.abs(jobs[0].runAt - before - 10 * 60 * 1000) < 5000)
   await runWaitingJob()
-  assert.deepEqual(given(), [['1', '2']])
+  assert.deepEqual(given(), ['1', '2'])
 })
 
 test('a delayed job uses the current settings, and does nothing once autorole is off', async () => {
@@ -253,7 +254,7 @@ test('a delayed job uses the current settings, and does nothing once autorole is
   await runWaitingJob()
   settings = { ...settings, enabled: false }
   await runWaitingJob()
-  assert.deepEqual(given(), [['3']])
+  assert.deepEqual(given(), ['3'])
 })
 
 test('a delayed job waits if the member returned and has not accepted the rules', async () => {
@@ -264,7 +265,7 @@ test('a delayed job waits if the member returned and has not accepted the rules'
   await acceptRules()
   assert.deepEqual([given(), jobs.length], [[], 1])
   await runWaitingJob()
-  assert.deepEqual(given(), [['1', '2']])
+  assert.deepEqual(given(), ['1', '2'])
 })
 
 test('leaving cancels the job, and a job for a missing member ends quietly', async () => {
@@ -290,13 +291,13 @@ test('bots get only the bot roles, without screening or delay', async () => {
   assert.deepEqual([requests, jobs], [[], []])
   settings.botRoleIds = ['3']
   await join({ bot: true, pending: true }, '301')
-  assert.deepEqual(given(), [['3']])
+  assert.deepEqual(given(), ['3'])
 })
 
 test('roles that cannot be given are skipped with a warning', async () => {
   settings.roleIds = ['1', '4', '11', '999']
   await join()
-  assert.deepEqual(given(), [['1']])
+  assert.deepEqual(given(), ['1'])
   assert.equal(warnings.length, 3)
 })
 
@@ -312,13 +313,10 @@ test('while MongoDB is down, roles are given only if there is no delay', async (
   await join()
   await join({ pending: true }, USER)
   await acceptRules()
-  assert.deepEqual(given(), [
-    ['1', '2'],
-    ['1', '2'],
-  ])
+  assert.deepEqual(given(), ['1', '2', '1', '2'])
   settings.delayMinutes = 10
   await join({}, '301')
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 4)
   assert.match(warnings.at(-1), /MongoDB/)
 })
 
@@ -328,7 +326,7 @@ test('old roles come back once, without admin or moderation roles', async () => 
   await leave()
   guild.roles.cache.get('6').permissions = guild.roles.cache.get('5').permissions
   await join()
-  assert.deepEqual(given(), [['1', '2', '3']])
+  assert.deepEqual(given(), ['1', '2', '3'])
   assert.equal(saved.size, 0)
 })
 
@@ -338,7 +336,7 @@ test('old roles are not saved or restored while restoring is off', async () => {
   assert.equal(saved.size, 0)
   saved.set(USER, ['3'])
   await join()
-  assert.deepEqual(given(), [['1', '2']])
+  assert.deepEqual(given(), ['1', '2'])
 })
 
 test('leaving during the delay keeps the old roles that were not restored yet', async () => {

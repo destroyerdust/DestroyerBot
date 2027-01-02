@@ -1,0 +1,25 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "etag": "abc",
+  "items": [
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "1",
+      "id": "a",
+      "contentDetails": { "videoId": "premiere001", "videoPublishedAt": "2027-06-15T11:58:00Z" }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "2",
+      "id": "b",
+      "contentDetails": { "videoId": "livestream1", "videoPublishedAt": "2027-06-15T11:55:00Z" }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "3",
+      "id": "c",
+      "contentDetails": { "videoId": "scheduled01", "videoPublishedAt": "2027-06-14T11:55:00Z" }
+    }
+  ],
+  "pageInfo": { "totalResults": 300, "resultsPerPage": 3 }
+}

@@ -12,14 +12,7 @@ const {
   ChannelType,
   EmbedBuilder,
 } = require('discord.js')
-const {
-  setWelcomeEnabledAsync,
-  getWelcomeEnabledAsync,
-  setWelcomeChannelAsync,
-  getWelcomeChannelAsync,
-  setWelcomeMessageAsync,
-  getWelcomeMessageAsync,
-} = require('../../../utils/guildSettings')
+const { getWelcomeAsync, updateWelcomeAsync } = require('../../../utils/guildSettings')
 const logger = require('../../../logger')
 
 const PLACEHOLDER_HELP = 'Use {user}, {username}, {guild} for dynamic values.'
@@ -159,7 +152,7 @@ module.exports = {
             })
           }
 
-          await setWelcomeChannelAsync(guildId, channel.id)
+          await updateWelcomeAsync(guildId, { channelId: channel.id })
 
           return interaction.reply({
             content: `Welcome channel set to ${channel}.`,
@@ -168,7 +161,7 @@ module.exports = {
         }
 
         if (subcommand === 'status') {
-          const channelId = await getWelcomeChannelAsync(guildId)
+          const { channelId } = await getWelcomeAsync(guildId)
           const status = channelId ? `<#${channelId}>` : 'Not set'
           return interaction.reply({
             content: `Welcome channel: ${status}`,
@@ -189,7 +182,7 @@ module.exports = {
             })
           }
 
-          await setWelcomeMessageAsync(guildId, trimmed)
+          await updateWelcomeAsync(guildId, { message: trimmed })
 
           const preview = truncate(renderWelcomeMessage(trimmed, interaction.member))
 
@@ -200,7 +193,7 @@ module.exports = {
         }
 
         if (subcommand === 'show') {
-          const message = await getWelcomeMessageAsync(guildId)
+          const { message } = await getWelcomeAsync(guildId)
           const preview = truncate(renderWelcomeMessage(message, interaction.member))
           return interaction.reply({
             content: `Current welcome message:\n${message || '_Not set_'}\n\nPreview:\n${preview}`,
@@ -212,9 +205,8 @@ module.exports = {
       // Toggle
       if (!subcommandGroup && subcommand === 'toggle') {
         const enabled = interaction.options.getBoolean('enabled')
-        await setWelcomeEnabledAsync(guildId, enabled)
-        const channelId = await getWelcomeChannelAsync(guildId)
-        const message = await getWelcomeMessageAsync(guildId)
+        await updateWelcomeAsync(guildId, { enabled })
+        const { channelId, message } = await getWelcomeAsync(guildId)
         const statusLines = [
           `Channel: ${channelId ? `<#${channelId}>` : 'Not set'}`,
           `Message: ${message ? truncate(message, 80) : 'Not set'}`,
@@ -227,11 +219,7 @@ module.exports = {
 
       // Status
       if (!subcommandGroup && subcommand === 'status') {
-        const [enabled, channelId, message] = await Promise.all([
-          getWelcomeEnabledAsync(guildId),
-          getWelcomeChannelAsync(guildId),
-          getWelcomeMessageAsync(guildId),
-        ])
+        const { enabled, channelId, message } = await getWelcomeAsync(guildId)
 
         const embed = new EmbedBuilder()
           .setTitle('Welcome settings')
@@ -252,7 +240,7 @@ module.exports = {
 
       // Test
       if (!subcommandGroup && subcommand === 'test') {
-        const channelId = await getWelcomeChannelAsync(guildId)
+        const { channelId, message: messageTemplate } = await getWelcomeAsync(guildId)
         if (!channelId) {
           return interaction.reply({
             content: 'No welcome channel set. Configure one with `/welcome channel set`.',
@@ -269,11 +257,7 @@ module.exports = {
           })
         }
 
-        const messageTemplate = await getWelcomeMessageAsync(guildId)
-        const message = renderWelcomeMessage(
-          messageTemplate || 'Welcome {user} to {guild}!',
-          interaction.member
-        )
+        const message = renderWelcomeMessage(messageTemplate, interaction.member)
 
         await channel.send(message)
 

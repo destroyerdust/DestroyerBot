@@ -3,6 +3,9 @@ const logger = require('../logger')
 const mongoConnectionString = process.env.MONGO_CONNECTION_STRING
 const mongoDatabaseName = process.env.MONGO_DATABASE_NAME
 
+// MongoDB's error for a second document with the same unique key
+const DUPLICATE_KEY = 11000
+
 let isConnected = false
 
 /**
@@ -225,6 +228,10 @@ async function setProfilingLevel(level = 1) {
   }
 }
 
+// Slow queries are logged, and these show whose birthday it is. The birthday role's removal job and
+// its update of the saved roles name the member. Tickets can be private reports
+const UNLOGGED_COLLECTIONS = ['birthdays', 'scheduledjobs', 'savedmemberroles', 'tickets']
+
 /**
  * Get slow query statistics from system.profile
  * @param {number} limit - Maximum number of queries to return
@@ -240,7 +247,10 @@ async function getSlowQueries(limit = 10) {
     const profileCollection = db.collection('system.profile')
 
     const slowQueries = await profileCollection
-      .find({ millis: { $gt: 100 } }) // Queries slower than 100ms
+      .find({
+        millis: { $gt: 100 },
+        ns: { $nin: UNLOGGED_COLLECTIONS.map((name) => `${db.databaseName}.${name}`) },
+      })
       .sort({ ts: -1 })
       .limit(limit)
       .toArray()
@@ -254,6 +264,7 @@ async function getSlowQueries(limit = 10) {
 }
 
 module.exports = {
+  DUPLICATE_KEY,
   connectToDatabase,
   disconnectFromDatabase,
   getConnectionStatus,
@@ -263,4 +274,5 @@ module.exports = {
   getDatabaseMetrics,
   setProfilingLevel,
   getSlowQueries,
+  UNLOGGED_COLLECTIONS,
 }

@@ -5,49 +5,41 @@ module.exports = {
   once: false,
   async execute(member) {
     const logger = require('../logger')
-    const {
-      getWelcomeEnabledAsync,
-      getWelcomeChannelAsync,
-      getWelcomeMessageAsync,
-    } = require('../utils/guildSettings')
+    const { getWelcomeAsync } = require('../utils/guildSettings')
 
     logger.info(`Member joined: ${member.user.tag} (${member.user.id}) in ${member.guild.name}`)
 
     try {
-      // Check if welcome messages are enabled for this guild
-      const welcomeEnabled = await getWelcomeEnabledAsync(member.guild.id)
-      if (!welcomeEnabled) {
-        return
-      }
+      const welcome = await getWelcomeAsync(member.guild.id)
+      if (!welcome.enabled) return
 
-      // Get welcome channel and message
-      const welcomeChannelId = await getWelcomeChannelAsync(member.guild.id)
-      const welcomeMessage = await getWelcomeMessageAsync(member.guild.id)
-
-      if (!welcomeChannelId) {
+      if (!welcome.channelId) {
         logger.warn({ guildId: member.guild.id }, 'Welcome enabled but no channel set')
         return
       }
 
       // Fetch the channel
-      const channel = await member.guild.channels.fetch(welcomeChannelId)
+      const channel = await member.guild.channels.fetch(welcome.channelId)
       if (!channel || !channel.isTextBased()) {
         logger.warn(
-          { guildId: member.guild.id, channelId: welcomeChannelId },
+          { guildId: member.guild.id, channelId: welcome.channelId },
           'Welcome channel not found or not text-based'
         )
         return
       }
 
       // Replace placeholders in the message
-      let message = welcomeMessage
+      let message = welcome.message
         .replace(/{user}/g, member.user.toString())
         .replace(/{username}/g, member.user.username)
         .replace(/{guild}/g, member.guild.name)
 
       // Send the welcome message
       await channel.send(message)
-      logger.info({ guildId: member.guild.id, channelId: welcomeChannelId }, 'Welcome message sent')
+      logger.info(
+        { guildId: member.guild.id, channelId: welcome.channelId },
+        'Welcome message sent'
+      )
     } catch (error) {
       logger.error(
         { error: error.message, guildId: member.guild.id },

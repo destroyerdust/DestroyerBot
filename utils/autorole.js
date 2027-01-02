@@ -3,11 +3,12 @@
  * Every path ends in grantRoles, which uses the settings at that moment.
  */
 
-const { PermissionFlagsBits, RESTJSONErrorCodes } = require('discord.js')
+const { PermissionFlagsBits } = require('discord.js')
 const logger = require('../logger')
 const GuildSettings = require('../models/GuildSettings')
 const SavedMemberRoles = require('../models/SavedMemberRoles')
 const { getConnectionStatus } = require('./database')
+const { fetchMember, getRoleProblem } = require('./discordHelpers')
 const { getAutoroleAsync } = require('./guildSettings')
 const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
 
@@ -41,21 +42,6 @@ const memberJobs = (member) => ({
 })
 
 /**
- * Explain why the bot can't give out a role
- * @param {import('discord.js').Guild} guild
- * @param {string} roleId
- * @returns {string|null} The reason, or null if the role is fine
- */
-function getRoleProblem(guild, roleId) {
-  const role = guild.roles.cache.get(roleId)
-  if (!role) return 'was deleted'
-  if (role.id === guild.id) return 'is @everyone'
-  if (role.managed) return 'is managed by an integration'
-  if (guild.members.me.roles.highest.comparePositionTo(role) <= 0) return 'is not below my role'
-  return null
-}
-
-/**
  * Load every member of a server once. Discord doesn't say which roles a leaving member had,
  * so they can only be saved for members the bot already knows.
  * @param {import('discord.js').Guild} guild
@@ -68,20 +54,6 @@ async function loadMembers(guild) {
   } catch (error) {
     loadedGuilds.delete(guild.id)
     logger.warn({ guildId: guild.id, error: error.message }, 'Could not load the member list')
-  }
-}
-
-/**
- * Get a member from Discord, not from the cache
- * @returns {Promise<import('discord.js').GuildMember|null>} Null if they left
- */
-async function fetchMember(guild, userId) {
-  try {
-    return await guild.members.fetch({ user: userId, force: true })
-  } catch (error) {
-    const gone = [RESTJSONErrorCodes.UnknownMember, RESTJSONErrorCodes.UnknownUser]
-    if (gone.includes(error.code)) return null
-    throw error
   }
 }
 
@@ -99,7 +71,8 @@ async function loadMembersForRestore(client) {
 }
 
 /**
- * Give a member every role they should have now, in one request
+ * Give a member every role they should have now. One role per request, because a full role list
+ * can undo a change made at the same moment
  * @param {import('discord.js').GuildMember} member
  * @param {Object} settings - Autorole settings
  */
@@ -127,7 +100,9 @@ async function grantRoles(member, settings) {
   })
 
   if (roleIds.length > 0) {
-    await member.roles.add(roleIds, 'Autorole')
+    const results = await Promise.allSettled(roleIds.map((id) => member.roles.add(id, 'Autorole')))
+    const failed = results.find(({ status }) => status === 'rejected')
+    if (failed) throw failed.reason
     logger.info({ ...context, roleIds }, 'Autorole gave roles')
   }
   if (saved) await saved.deleteOne()
@@ -266,7 +241,7 @@ async function deleteSavedRoles(guildId) {
  */
 async function handleGuildRemoved(guildId) {
   if (!getConnectionStatus()) return
-  await cancelJobs({ guildId })
+  await cancelJobs({ type: JOB_TYPE, guildId })
   await deleteSavedRoles(guildId)
 }
 
@@ -285,8 +260,6 @@ registerJobHandler(JOB_TYPE, async (job, client) => {
 })
 
 module.exports = {
-  fetchMember,
-  getRoleProblem,
   loadMembers,
   loadMembersForRestore,
   handleJoin,

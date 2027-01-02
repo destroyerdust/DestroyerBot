@@ -83,6 +83,91 @@ const levelingSettingsSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const birthdaySettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    channelId: { type: String, default: null },
+    message: { type: String, default: 'Happy birthday {users}!', maxlength: 1000 },
+    hour: { type: Number, default: 9, min: 0, max: 23 },
+    timezone: { type: String, default: 'America/New_York' },
+    roleId: { type: String, default: null },
+    showAge: { type: Boolean, default: true },
+  },
+  { _id: false }
+)
+
+const giveawaySettingsSchema = new mongoose.Schema(
+  {
+    hostRoleIds: { type: [String], default: [] },
+    dmWinners: { type: Boolean, default: false },
+  },
+  { _id: false }
+)
+
+const liveSettingsSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    channelId: { type: String, default: null },
+    message: { type: String, default: '{streamer} is live on {platform}!', maxlength: 1000 },
+    roleId: { type: String, default: null },
+    onEnd: { type: String, enum: ['edit', 'delete'], default: 'edit' },
+    streamers: {
+      type: [
+        new mongoose.Schema(
+          {
+            platform: { type: String, required: true },
+            name: { type: String, required: true },
+            // Null means that the setting of the server counts
+            channelId: { type: String, default: null },
+            message: { type: String, default: null, maxlength: 1000 },
+            roleId: { type: String, default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+  },
+  { _id: false }
+)
+
+const ticketTypeSchema = new mongoose.Schema(
+  {
+    // Made where the type is added, so that its tickets survive a new name
+    id: { type: String, required: true },
+    name: { type: String, required: true, maxlength: 80 },
+    description: { type: String, default: '', maxlength: 100 },
+    emoji: { type: String, default: null },
+    staffRoleIds: { type: [String], default: [] },
+  },
+  { _id: false }
+)
+
+const ticketSettingsSchema = new mongoose.Schema(
+  {
+    types: { type: [ticketTypeSchema], default: [] },
+    panelChannelId: { type: String, default: null },
+    panelTitle: { type: String, default: 'Need help?', maxlength: 100 },
+    panelDescription: {
+      type: String,
+      default: 'Open a private ticket with our staff.',
+      maxlength: 2000,
+    },
+    transcriptChannelId: { type: String, default: null },
+    maxOpenPerMember: { type: Number, default: 1, min: 1, max: 5 },
+    // 0 turns it off
+    autoCloseDays: { type: Number, default: 7, min: 0, max: 30 },
+    // Only the bot changes the fields below
+    nextNumber: { type: Number, default: 1 },
+    panelMessageId: { type: String, default: null },
+    // Where that message is. The web panel can pick another panelChannelId before the bot moves it
+    panelPostedChannelId: { type: String, default: null },
+    // Why the panel could not be posted, for the web panel. Null after a success
+    panelProblem: { type: String, default: null },
+  },
+  { _id: false }
+)
+
 const guildSettingsSchema = new mongoose.Schema(
   {
     guildId: {
@@ -103,6 +188,12 @@ const guildSettingsSchema = new mongoose.Schema(
     welcome: welcomeSettingsSchema,
     autorole: autoroleSettingsSchema,
     leveling: levelingSettingsSchema,
+    birthday: birthdaySettingsSchema,
+    giveaway: giveawaySettingsSchema,
+    live: liveSettingsSchema,
+    tickets: ticketSettingsSchema,
+    // The last day whose birthdays were posted, as YYYY-MM-DD in the server's timezone
+    lastBirthdayPost: { type: String, default: null },
   },
   {
     timestamps: true, // Adds createdAt and updatedAt

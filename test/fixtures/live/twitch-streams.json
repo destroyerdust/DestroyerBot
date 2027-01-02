@@ -1,0 +1,39 @@
+{
+  "data": [
+    {
+      "id": "40952121085",
+      "user_id": "141981764",
+      "user_login": "twitchdev",
+      "user_name": "TwitchDev",
+      "game_id": "1469308723",
+      "game_name": "Software and Game Development",
+      "type": "live",
+      "title": "Building a bot <@1> @everyone",
+      "tags": ["English"],
+      "viewer_count": 365,
+      "started_at": "2027-06-15T11:55:00Z",
+      "language": "en",
+      "thumbnail_url": "https://static-cdn.jtvnw.net/previews-ttv/live_user_twitchdev-{width}x{height}.jpg",
+      "tag_ids": [],
+      "is_mature": false
+    },
+    {
+      "id": "40952121086",
+      "user_id": "552120296",
+      "user_login": "hanryang1125",
+      "user_name": "풍월량",
+      "game_id": "",
+      "game_name": "",
+      "type": "",
+      "title": "",
+      "tags": [],
+      "viewer_count": 0,
+      "started_at": "2027-06-15T11:56:00Z",
+      "language": "ko",
+      "thumbnail_url": "",
+      "tag_ids": [],
+      "is_mature": false
+    }
+  ],
+  "pagination": {}
+}

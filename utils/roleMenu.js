@@ -3,51 +3,25 @@
  * posts are drawn from it, and every click reads it again. The web panel edits the same menus.
  */
 
-const { MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes } = require('discord.js')
+const { MessageFlags, RESTJSONErrorCodes } = require('discord.js')
 const { isObjectIdOrHexString } = require('mongoose')
 const logger = require('../logger')
 const RoleMenu = require('../models/RoleMenu')
-const { fetchMember, getRoleProblem } = require('./autorole')
 const { getConnectionStatus } = require('./database')
+const { wasDeleted } = require('./discordErrors')
+const {
+  CANT_GIVE,
+  deletePost,
+  toDiscordEmoji,
+  fetchMember,
+  getRoleProblem,
+} = require('./discordHelpers')
+const { createGuildCleanup } = require('./guildCleanup')
 const { runInOrder } = require('./runInOrder')
-const { cancelJobs, findJobs, registerJobHandler, scheduleJob } = require('./scheduler')
-
-const JOB_TYPE = 'rolemenu-cleanup'
-const CLEANUP_DELAY_MS = 30 * 24 * 60 * 60 * 1000
 
 const UNAVAILABLE = 'Role menus are unavailable right now. Try again later.'
-const CANT_GIVE = "I can't give out that role. Move my role above it, or pick another."
-const CUSTOM_EMOJI = /^<(a?):(\w{2,32}):(\d{17,20})>$/
-const STANDARD_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v')
 
 const mention = (roleId) => `<@&${roleId}>`
-
-function toDiscordEmoji(emoji) {
-  const [, animated, name, id] = emoji.match(CUSTOM_EMOJI) ?? []
-  return id ? { id, name, animated: animated === 'a' } : { name: emoji }
-}
-
-/**
- * Check that Discord accepts an emoji on a button or in a dropdown
- * @param {import('discord.js').Guild} guild
- * @param {string} emoji
- * @returns {Promise<boolean>}
- */
-async function isUsableEmoji(guild, emoji) {
-  const { id } = toDiscordEmoji(emoji)
-  if (id) {
-    try {
-      // The cache misses emoji that changed since the bot started, because the bot doesn't get those events
-      await guild.emojis.fetch(id, { force: true })
-      return true
-    } catch (error) {
-      if (error.code === RESTJSONErrorCodes.UnknownEmoji) return false
-      throw error
-    }
-  }
-  // Some keyboards leave out the last character, which asks for the coloured version
-  return [emoji, `${emoji}\uFE0F`].some((text) => STANDARD_EMOJI.test(text))
-}
 
 /**
  * Draw the Discord message of a menu. The web panel's api/_lib/roleMenu.js must draw the same message:
@@ -226,42 +200,6 @@ async function handleClick(interaction, [menuId, roleId]) {
 }
 
 /**
- * Check that the bot can post menus in a channel
- * @param {import('discord.js').Guild} guild
- * @param {import('discord.js').GuildTextBasedChannel} [channel]
- * @returns {boolean}
- */
-function canPostIn(guild, channel) {
-  const needed = [
-    PermissionFlagsBits.ViewChannel,
-    PermissionFlagsBits.SendMessages,
-    PermissionFlagsBits.EmbedLinks,
-  ]
-  return Boolean(channel?.permissionsFor(guild.members.me)?.has(needed))
-}
-
-const wasDeleted = ({ code }) =>
-  [RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel].includes(code)
-
-/**
- * Delete the post of a menu. A post that stays behind does no harm, so problems are only logged
- * @param {import('discord.js').Guild} guild
- * @param {{channelId: string|null, messageId: string|null}} post
- */
-async function deletePost(guild, { channelId, messageId }) {
-  if (!messageId) return
-  try {
-    await guild.channels.cache.get(channelId)?.messages.delete(messageId)
-  } catch (error) {
-    if (wasDeleted(error)) return
-    logger.warn(
-      { guildId: guild.id, channelId, messageId, error: error.message },
-      'Could not delete the post of a role menu'
-    )
-  }
-}
-
-/**
  * Post a menu, or move it if it is already posted
  * @param {Object} menu
  * @param {import('discord.js').GuildTextBasedChannel} channel
@@ -300,61 +238,20 @@ async function syncPost(guild, menu) {
   return 'deleted'
 }
 
-/**
- * Plan to delete a server's menus 30 days after the bot left
- * @param {string} guildId
- */
-async function handleGuildRemoved(guildId) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId })
-  if (!(await RoleMenu.exists({ guildId }))) return
-  await scheduleJob({
-    type: JOB_TYPE,
-    guildId,
-    runAt: new Date(Date.now() + CLEANUP_DELAY_MS),
-  })
-}
-
-/**
- * Keep the menus of a server that the bot returned to
- * @param {string} guildId
- */
-async function handleGuildJoined(guildId) {
-  if (getConnectionStatus()) await cancelJobs({ type: JOB_TYPE, guildId })
-}
-
-/**
- * Catch up on servers the bot joined or left while it was offline
- * @param {import('discord.js').Client} client
- */
-async function catchUp(client) {
-  if (!getConnectionStatus()) return
-  await cancelJobs({ type: JOB_TYPE, guildId: { $in: [...client.guilds.cache.keys()] } })
-  for (const guildId of await RoleMenu.distinct('guildId')) {
-    if (client.guilds.cache.has(guildId)) continue
-    const planned = await findJobs({ type: JOB_TYPE, guildId, status: { $ne: 'failed' } })
-    if (planned.length === 0) await handleGuildRemoved(guildId)
-  }
-}
-
-registerJobHandler(JOB_TYPE, async ({ guildId }, client) => {
-  if (!client.guilds.cache.has(guildId)) await RoleMenu.deleteMany({ guildId })
+const cleanup = createGuildCleanup({
+  type: 'rolemenu-cleanup',
+  findGuildIds: (filter) => RoleMenu.distinct('guildId', filter),
+  deleteData: (guildId) => RoleMenu.deleteMany({ guildId }),
 })
 
 module.exports = {
   UNAVAILABLE,
-  CANT_GIVE,
-  isUsableEmoji,
   renderMenu,
   planRoleChange,
   findMenu,
   dropDeletedRoles,
   handleClick,
-  canPostIn,
-  deletePost,
   publish,
   syncPost,
-  handleGuildRemoved,
-  handleGuildJoined,
-  catchUp,
+  ...cleanup,
 }

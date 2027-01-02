@@ -11,7 +11,8 @@ const {
   EmbedBuilder,
 } = require('discord.js')
 const { getAutoroleAsync, updateAutoroleAsync } = require('../../utils/guildSettings')
-const { deleteSavedRoles, getRoleProblem, loadMembers } = require('../../utils/autorole')
+const { deleteSavedRoles, loadMembers } = require('../../utils/autorole')
+const { getRoleProblem } = require('../../utils/discordHelpers')
 const logger = require('../../logger')
 
 const MAX_ROLES = 5
