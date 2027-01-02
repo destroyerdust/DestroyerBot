@@ -78,6 +78,8 @@ const SECTION_DEFAULTS = {
 }
 const LEVELING_CACHE_MS = 30 * 1000
 const levelingCache = new Map()
+let startedChanges = 0
+let finishedChanges = 0
 
 // Ensure data directory exists for backup JSON file
 if (!fs.existsSync(DATA_DIR)) {
@@ -116,6 +118,34 @@ function saveSettings(settings) {
   } catch (error) {
     logger.error({ error: error.message }, 'Error saving guild settings')
   }
+}
+
+/**
+ * Count the changes of a function that saves to both MongoDB and JSON, for `findForSync`
+ * @param {(...args: any[]) => Promise} save
+ */
+const countChanges =
+  (save) =>
+  async (...args) => {
+    startedChanges++
+    try {
+      return await save(...args)
+    } finally {
+      finishedChanges++
+    }
+  }
+
+/**
+ * Read a guild from MongoDB to compare it with the backup
+ * @param {string} guildId - Guild ID
+ * @returns {Promise<{ stored: Object|null, canSync: boolean }>} `canSync` is false if the guild is
+ *   not in MongoDB, because then only the backup can restore it, or if a change overlapped with the
+ *   read, because then the backup can be newer. The next read syncs it
+ */
+async function findForSync(guildId) {
+  const finishedBefore = finishedChanges
+  const stored = await GuildSettings.findOne({ guildId })
+  return { stored, canSync: Boolean(stored) && startedChanges === finishedBefore }
 }
 
 /**
@@ -1090,9 +1120,8 @@ async function setLogChannelAsync(guildId, channelId) {
  * @returns {Promise<Object|null>} The stored settings
  */
 async function findSettingsAndSyncBackup(guildId) {
-  const stored = await GuildSettings.findOne({ guildId })
-  // Keep the backup of a guild that MongoDB lost, so that it can be restored
-  if (!stored) return null
+  const { stored, canSync } = await findForSync(guildId)
+  if (!canSync) return stored
   const { commandPermissions, disabledCommands, logs, welcome } = stored.toObject({
     flattenMaps: true,
   })
@@ -1861,9 +1890,9 @@ async function getAutoroleAsync(guildId) {
       logger.warn('MongoDB not connected, using JSON fallback')
       return backup
     }
-    const settings = await GuildSettings.findOne({ guildId })
-    const autorole = { ...AUTOROLE_DEFAULTS, ...settings?.autorole?.toObject() }
-    if (settings && !isDeepStrictEqual(autorole, backup)) saveAutorole(guildId, autorole)
+    const { stored, canSync } = await findForSync(guildId)
+    const autorole = { ...AUTOROLE_DEFAULTS, ...stored?.autorole?.toObject() }
+    if (canSync && !isDeepStrictEqual(autorole, backup)) saveAutorole(guildId, autorole)
     return autorole
   } catch (error) {
     logger.error(
@@ -2171,33 +2200,33 @@ module.exports = {
 
   // New async MongoDB-based functions
   getGuildSettingsAsync,
-  setCommandRoleAsync,
-  removeCommandRoleAsync,
+  setCommandRoleAsync: countChanges(setCommandRoleAsync),
+  removeCommandRoleAsync: countChanges(removeCommandRoleAsync),
   isCommandDisabledAsync,
-  disableCommandAsync,
-  enableCommandAsync,
+  disableCommandAsync: countChanges(disableCommandAsync),
+  enableCommandAsync: countChanges(enableCommandAsync),
   hasCommandPermissionAsync,
-  resetGuildPermissionsAsync,
-  setLogChannelAsync,
+  resetGuildPermissionsAsync: countChanges(resetGuildPermissionsAsync),
+  setLogChannelAsync: countChanges(setLogChannelAsync),
   getLogChannelAsync,
-  setLogMessageCreateAsync,
+  setLogMessageCreateAsync: countChanges(setLogMessageCreateAsync),
   getLogMessageCreateAsync,
-  setLogMessageDeleteAsync,
+  setLogMessageDeleteAsync: countChanges(setLogMessageDeleteAsync),
   getLogMessageDeleteAsync,
-  setLogMessageUpdateAsync,
+  setLogMessageUpdateAsync: countChanges(setLogMessageUpdateAsync),
   getLogMessageUpdateAsync,
-  setLogInviteCreateAsync,
+  setLogInviteCreateAsync: countChanges(setLogInviteCreateAsync),
   getLogInviteCreateAsync,
-  setLogInviteDeleteAsync,
+  setLogInviteDeleteAsync: countChanges(setLogInviteDeleteAsync),
   getLogInviteDeleteAsync,
-  setWelcomeEnabledAsync,
+  setWelcomeEnabledAsync: countChanges(setWelcomeEnabledAsync),
   getWelcomeEnabledAsync,
-  setWelcomeChannelAsync,
+  setWelcomeChannelAsync: countChanges(setWelcomeChannelAsync),
   getWelcomeChannelAsync,
-  setWelcomeMessageAsync,
+  setWelcomeMessageAsync: countChanges(setWelcomeMessageAsync),
   getWelcomeMessageAsync,
   getAutoroleAsync,
-  updateAutoroleAsync,
+  updateAutoroleAsync: countChanges(updateAutoroleAsync),
   getLevelingAsync,
   getCachedLevelingAsync,
   updateLevelingAsync,

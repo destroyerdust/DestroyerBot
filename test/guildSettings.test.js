@@ -230,6 +230,58 @@ describe('with MongoDB', { skip }, () => {
     assert.equal(backupWrites, writes)
   })
 
+  /** Run `read` so that it gets the settings from before `change`, but finishes after it */
+  const overlap = async (t, read, change) => {
+    let finishRead
+    const isChanged = new Promise((resolve) => {
+      finishRead = resolve
+    })
+    const findOne = GuildSettings.findOne.bind(GuildSettings)
+    t.mock.method(
+      GuildSettings,
+      'findOne',
+      async (...args) => {
+        const old = await findOne(...args)
+        await isChanged
+        return old
+      },
+      { times: 1 }
+    )
+    const reading = read()
+    await change()
+    finishRead()
+    await reading
+  }
+
+  test('a read that overlaps a change does not undo it in the backup', async (t) => {
+    await settings.setLogChannelAsync(GUILD, CHANNEL)
+    await settings.updateAutoroleAsync(GUILD, { enabled: true })
+    await overlap(
+      t,
+      () => settings.getLogChannelAsync(GUILD),
+      () => settings.disableCommandAsync(GUILD, 'ping')
+    )
+    await overlap(
+      t,
+      () => settings.getAutoroleAsync(GUILD),
+      () => settings.updateAutoroleAsync(GUILD, { enabled: false })
+    )
+    const { disabledCommands, autorole } = JSON.parse(backup)[GUILD]
+    assert.deepEqual(disabledCommands, ['ping'])
+    assert.equal(autorole.enabled, false)
+  })
+
+  test('a read in the middle of a change does not undo it in the backup', async (t) => {
+    await settings.setLogChannelAsync(GUILD, CHANNEL)
+    const save = GuildSettings.prototype.save
+    t.mock.method(GuildSettings.prototype, 'save', async function (...args) {
+      await settings.getLogChannelAsync(GUILD)
+      return save.apply(this, args)
+    })
+    await settings.disableCommandAsync(GUILD, 'ping')
+    assert.deepEqual(JSON.parse(backup)[GUILD].disabledCommands, ['ping'])
+  })
+
   const runClean = async (roleIds) => {
     const deleted = []
     const answers = []
