@@ -17,4 +17,4 @@ function parseDuration(text) {
 
 const formatDays = (count) => (count === 1 ? '1 day' : `${count} days`)
 
-module.exports = { parseDuration, formatDays }
+module.exports = { MINUTE_MS, DAY_MS, parseDuration, formatDays }

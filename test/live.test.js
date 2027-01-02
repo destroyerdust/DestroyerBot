@@ -127,7 +127,7 @@ const nextId = () => String(++lastId)
 /** Load the code again, as a restart does. Only MongoDB and Discord keep their state */
 function restart() {
   for (const path of Object.keys(require.cache)) {
-    if (/utils[\\/]live(Platforms|\.js)|admin[\\/]live\.js/.test(path)) delete require.cache[path]
+    if (/utils[\\/]live(Platforms)?[\\/]|admin[\\/]live\.js/.test(path)) delete require.cache[path]
   }
   live = require('../utils/live')
   const command = require('../commands/admin/live')

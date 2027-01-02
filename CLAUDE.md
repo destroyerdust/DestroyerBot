@@ -294,7 +294,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Birthdays
 
-- Logic in `utils/birthday.js`, date rules in `utils/birthdayDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
+- Logic in `utils/birthday.js`, birthday rules in `utils/birthdayDates.js`, timezones in `utils/zonedDates.js`, commands in `commands/utility/birthday.js` and `commands/admin/birthday-admin.js`
 - Birthdays are only in MongoDB (`models/Birthday.js`), without a JSON backup. Never write them to the logs, not even which member got the birthday role
 - Saving a setting never touches a job. `syncPosts` compares the settings of every server with its planned `birthday-post` job once a minute, and replaces the job if the date, hour or timezone differ. This also covers changes in the web panel
 - The post job checks the settings again, because they can change after it was planned
@@ -305,7 +305,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Giveaways
 
-- Logic in `utils/giveaway.js`, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
+- Logic in `utils/giveaway/`, one file per part, durations in `utils/duration.js`, commands in `commands/admin/giveaway.js` and `commands/admin/giveaway-settings.js`
 - Giveaways and entries are only in MongoDB (`models/Giveaway.js`, `models/GiveawayEntry.js`), without a JSON backup. A MongoDB expiry index deletes both at `deleteAt`
 - Status: `starting` becomes `active` or `failed`, and `active` becomes `ended` or `cancelled`. Each change is one `findOneAndUpdate` that checks the old status. If it finds nothing, something else was faster, so tell nobody twice
 - The post is drawn from the giveaway and never read back. Change it only through `updatePost`, which runs in order per giveaway and reads the giveaway inside. Otherwise an old entry count could make an ended giveaway look open
@@ -318,7 +318,7 @@ One event can have several files. `messageCreate.js`, `messageCreateLeveling.js`
 
 ### Live Alerts
 
-- Logic in `utils/live.js`, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
+- Logic in `utils/live/`, one file per part, the start and end of a stream in `utils/liveSession.js`, one file per platform in `utils/livePlatforms/`, command in `commands/admin/live.js`
 - To add a platform, add its file to `utils/livePlatforms/index.js`, its rules to `utils/streamerNames.js` and its environment variables to the docs. The command and the checks read the list. Nothing outside the folder may branch on a platform's name
 - Settings hold only what admins chose. `LiveChannel` holds what the bot found out about a channel, once for all servers, and only the bot writes it. `LivePost` is one post. Both are only in MongoDB, without a JSON backup
 - The settings store the name from `parseStreamer`, and `LiveChannel.names` links to it, also after a rename. Keep `utils/streamerNames.js`, `test/fixtures/streamerNames.json` and the model the same in `DestroyerBot-web`
